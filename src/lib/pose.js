@@ -20,20 +20,29 @@ const CONNECTIONS = [
 
 let landmarkerPromise = null;
 
+const MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+
 export function getLandmarker() {
   if (!landmarkerPromise) {
     landmarkerPromise = (async () => {
       // wasm は public/ から同一オリジン配信（COEP: require-corp 対応）
       const fileset = await FilesetResolver.forVisionTasks("/mediapipe-wasm");
-      return PoseLandmarker.createFromOptions(fileset, {
-        baseOptions: {
-          modelAssetPath:
-            "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-          delegate: "GPU",
-        },
-        runningMode: "IMAGE", // シーク自由のため IMAGE モード（VIDEO モードは時刻の単調増加が必要）
+      // モデルは自前で fetch して buffer 渡し（COEP環境でのURL直読み失敗を回避）
+      const resp = await fetch(MODEL_URL, { mode: "cors" });
+      if (!resp.ok) throw new Error(`モデル取得に失敗 (HTTP ${resp.status})`);
+      const modelAssetBuffer = new Uint8Array(await resp.arrayBuffer());
+      const make = (delegate) => PoseLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetBuffer, delegate },
+        runningMode: "IMAGE", // シーク自由のため IMAGE モード
         numPoses: 1,
       });
+      try {
+        return await make("GPU");
+      } catch (e) {
+        console.warn("[pose] GPU初期化に失敗、CPUで再試行:", e);
+        return await make("CPU");
+      }
     })().catch((e) => {
       landmarkerPromise = null; // 失敗したら次回リトライ可能に
       throw e;
@@ -130,16 +139,56 @@ export async function analyzeVideo(video, { samples = 24, onProgress } = {}) {
   const hipXs = frames.map(f => mid(f.lms[LM.L_HIP], f.lms[LM.R_HIP]).x);
   const perFrame = frames.map(f => frameMetrics(f.lms));
 
+  // 各指標が「最も悪かった瞬間」を記録 → 自動マーカー（該当時刻へジャンプ＋部位に丸）に使う
+  const median = (arr) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)];
+  const worstBy = (score) => {
+    let best = 0;
+    for (let i = 1; i < frames.length; i++) if (score(i) > score(best)) best = i;
+    return best;
+  };
+  const mark = (i, p) => ({ t: frames[i].t, x: p.x, y: p.y });
+
+  const medNose = median(noseXs);
+  const iHead = worstBy(i => Math.abs(noseXs[i] - medNose));
+  const medHip = median(hipXs);
+  const iHip = worstBy(i => Math.abs(hipXs[i] - medHip));
+  const iSpine = worstBy(i => perFrame[i].spineTiltDeg);
+  const iShoulder = worstBy(i => perFrame[i].shoulderTiltDeg);
+  const iElbow = worstBy(i => -Math.min(perFrame[i].elbowL, perFrame[i].elbowR));
+  const iKneeMin = worstBy(i => -Math.min(perFrame[i].kneeL, perFrame[i].kneeR));
+  const iKneeMax = worstBy(i => Math.min(perFrame[i].kneeL, perFrame[i].kneeR)); // 腰高（膝角度が大きい）用
+
+  const elbowSide = perFrame[iElbow].elbowL <= perFrame[iElbow].elbowR ? LM.L_ELBOW : LM.R_ELBOW;
+  const kneeMinSide = perFrame[iKneeMin].kneeL <= perFrame[iKneeMin].kneeR ? LM.L_KNEE : LM.R_KNEE;
+  const kneeMaxSide = perFrame[iKneeMax].kneeL >= perFrame[iKneeMax].kneeR ? LM.L_KNEE : LM.R_KNEE;
+
+  const shoulderMid = (i) => mid(frames[i].lms[LM.L_SHOULDER], frames[i].lms[LM.R_SHOULDER]);
+
+  const kneeMinVal = Math.min(...perFrame.flatMap(m => [m.kneeL, m.kneeR]));
+
   const metrics = {
     headSwayPct: Math.round(((Math.max(...noseXs) - Math.min(...noseXs)) / bodyH) * 100),
     hipSwayPct: Math.round(((Math.max(...hipXs) - Math.min(...hipXs)) / bodyH) * 100),
     spineTiltMaxDeg: Math.max(...perFrame.map(m => m.spineTiltDeg)),
     shoulderTiltMaxDeg: Math.max(...perFrame.map(m => m.shoulderTiltDeg)),
     elbowMinDeg: Math.min(...perFrame.flatMap(m => [m.elbowL, m.elbowR])),
-    kneeMinDeg: Math.min(...perFrame.flatMap(m => [m.kneeL, m.kneeR])),
+    kneeMinDeg: kneeMinVal,
   };
 
-  return { ok: true, metrics, detectRate: Math.round((frames.length / samples) * 100), sampled: frames.length };
+  // metric名 → {t（秒）, x, y（正規化座標）}
+  // kneeMinDeg は「< しきい値（膝抜け）」と「> しきい値（腰高）」の両方のルールで使われるため、
+  // 悪い方向が逆になる。マーカーは膝角度が最小の瞬間を基本とし、腰高用は kneeHighMarker を併記。
+  const markers = {
+    headSwayPct: mark(iHead, frames[iHead].lms[LM.NOSE]),
+    hipSwayPct: mark(iHip, mid(frames[iHip].lms[LM.L_HIP], frames[iHip].lms[LM.R_HIP])),
+    spineTiltMaxDeg: mark(iSpine, shoulderMid(iSpine)),
+    shoulderTiltMaxDeg: mark(iShoulder, shoulderMid(iShoulder)),
+    elbowMinDeg: mark(iElbow, frames[iElbow].lms[elbowSide]),
+    kneeMinDeg: mark(iKneeMin, frames[iKneeMin].lms[kneeMinSide]),
+    kneeMinDeg_high: mark(iKneeMax, frames[iKneeMax].lms[kneeMaxSide]),
+  };
+
+  return { ok: true, metrics, markers, detectRate: Math.round((frames.length / samples) * 100), sampled: frames.length };
 }
 
 // ── 骨格オーバーレイ描画 ──────────────────────

@@ -5,7 +5,7 @@ import SidePanel from "./components/SidePanel";
 import CompareView from "./components/CompareView";
 import { detectFrame, drawSkeleton } from "./lib/pose";
 import { load, save } from "./lib/store";
-import { DEFAULT_DRILLS, DEFAULT_RULES } from "./lib/defaults";
+import { DEFAULT_DRILLS, DEFAULT_RULES, migrateRules } from "./lib/defaults";
 
 const TOOLS = {
   POINTER: "pointer", ARROW: "arrow", LINE: "line",
@@ -114,9 +114,10 @@ export default function CoachAnalyzer() {
 
   // 永続データ（localStorage）
   const [drills, setDrills] = useState(() => load("drills", DEFAULT_DRILLS));
-  const [rules, setRules] = useState(() => load("rules", DEFAULT_RULES));
+  const [rules, setRules] = useState(() => migrateRules(load("rules", DEFAULT_RULES)));
   const [history, setHistory] = useState(() => load("history", []));
   const [selectedDrillIds, setSelectedDrillIds] = useState([]);
+  const [reportImages, setReportImages] = useState([]); // レポート用にキャプチャした注釈入りフレーム
 
   // Recording
   const [recState, setRecState] = useState("idle"); // idle | recording | preview
@@ -304,6 +305,32 @@ export default function CoachAnalyzer() {
     const a = document.createElement("a");
     a.download = `wise-coaching-${Date.now()}.png`;
     a.href = ec.toDataURL("image/png"); a.click();
+  };
+
+  // 現在のフレーム＋注釈をレポート用に追加（PDF風レポートの素材になる）
+  const captureToReport = () => {
+    const v = videoRef.current, c = canvasRef.current; if (!v || !c) return;
+    const ec = document.createElement("canvas");
+    ec.width = c.width; ec.height = c.height;
+    const ctx = ec.getContext("2d");
+    ctx.drawImage(v, 0, 0, c.width, c.height);
+    annotationsRef.current.forEach(s => renderShape(ctx, s));
+    setReportImages(prev => [...prev, ec.toDataURL("image/jpeg", 0.85)]);
+  };
+
+  // AI分析の課題 →「動画で確認」：該当時刻へジャンプし、部位に丸＋ラベルを自動描画
+  const showMarkerOnVideo = (marker, label) => {
+    const v = videoRef.current, c = canvasRef.current;
+    if (!v || !c || !marker) return;
+    setMode("single");
+    v.pause();
+    v.currentTime = marker.t;
+    const px = marker.x * c.width, py = marker.y * c.height;
+    const r = Math.max(30, c.width * 0.055);
+    const circle = { type: TOOLS.CIRCLE, x1: px - r, y1: py - r, x2: px + r, y2: py + r, color: "#ffea00", strokeWidth: 5 };
+    const text = { type: TOOLS.TEXT, x1: Math.max(8, px - r), y1: Math.max(30, py - r - 16), text: `▼ ${label}`, color: "#ffea00", strokeWidth: 4 };
+    const next = [...annotationsRef.current, circle, text];
+    setAnnotations(next); pushUndo(next);
   };
 
   // ── Recording ──
@@ -524,6 +551,10 @@ export default function CoachAnalyzer() {
             )}
             <div style={S.divider} />
             <button onClick={exportFrame} style={S.btnPrimary}>📸 フレーム保存</button>
+            <button onClick={captureToReport} title="この画面（注釈込み）をレポートに添付"
+              style={{ ...S.btn, borderColor: "#40c4ff", color: "#40c4ff" }}>
+              📎 レポートへ{reportImages.length > 0 ? `（${reportImages.length}）` : ""}
+            </button>
             <button onClick={() => fileInputRef.current?.click()} style={S.btn}>📂 別動画</button>
           </div>
         )}
@@ -671,6 +702,8 @@ export default function CoachAnalyzer() {
             history={history} setHistory={setHistory}
             onClose={() => setPanelOpen(false)}
             onLoadToAnalyzer={loadVideoUrl}
+            onShowMarker={showMarkerOnVideo}
+            reportImages={reportImages} setReportImages={setReportImages}
           />
         )}
       </div>

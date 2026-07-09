@@ -1,9 +1,10 @@
 import { useState, useMemo, useRef } from "react";
 import { analyzeVideo } from "../lib/pose";
 import { evaluateRules, suggestDrills, buildDraft } from "../lib/rules";
-import { ALL_TAGS, METRIC_DEFS, GOOD_POINT_PRESETS, OPENING_PRESETS, CLOSING_PRESETS } from "../lib/defaults";
+import { ALL_TAGS, METRIC_DEFS, GOOD_POINT_PRESETS, OPENING_PRESETS, CLOSING_PRESETS, CATEGORIES, migrateRules } from "../lib/defaults";
 import { exportAll, importAll } from "../lib/store";
 import { saveVideo, getVideo, deleteVideo } from "../lib/videoStore";
+import { openReportWindow } from "../lib/report";
 
 const TABS = [
   { id: "ai", label: "🤖 AI分析" },
@@ -18,7 +19,8 @@ export default function SidePanel({
   selectedDrillIds, setSelectedDrillIds,
   rules, setRules,
   history, setHistory,
-  onClose, onLoadToAnalyzer,
+  onClose, onLoadToAnalyzer, onShowMarker,
+  reportImages, setReportImages,
 }) {
   const [tab, setTab] = useState("ai");
 
@@ -35,7 +37,9 @@ export default function SidePanel({
         {tab === "ai" && (
           <AiTab videoRef={videoRef} hasVideo={hasVideo} rules={rules}
             drills={drills} selectedDrillIds={selectedDrillIds} setSelectedDrillIds={setSelectedDrillIds}
-            history={history} setHistory={setHistory} />
+            history={history} setHistory={setHistory}
+            onShowMarker={onShowMarker}
+            reportImages={reportImages} setReportImages={setReportImages} />
         )}
         {tab === "drills" && (
           <DrillsTab drills={drills} setDrills={setDrills}
@@ -50,12 +54,14 @@ export default function SidePanel({
 }
 
 /* ── AI分析タブ：計測 → ルール判定 → 下書き ─────────────── */
-function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelectedDrillIds, history, setHistory }) {
+function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelectedDrillIds, history, setHistory, onShowMarker, reportImages, setReportImages }) {
   const [studentName, setStudentName] = useState("");
+  const [category, setCategory] = useState("batting"); // 動作タイプ：これで使うルールが切り替わる
   const [scanState, setScanState] = useState("idle"); // idle | scanning | done | error
   const [scanProgress, setScanProgress] = useState(0);
   const [scanError, setScanError] = useState("");
   const [metrics, setMetrics] = useState(null);
+  const [markers, setMarkers] = useState(null);
   const [detectRate, setDetectRate] = useState(null);
   const [issues, setIssues] = useState([]);          // 判定された課題（採用チェック付き）
   const [goodPoints, setGoodPoints] = useState([]);
@@ -64,6 +70,12 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
   const [draft, setDraft] = useState("");
   const [copied, setCopied] = useState(false);
 
+  const categoryRules = useMemo(
+    () => rules.filter(r => (r.category || "batting") === category),
+    [rules, category]
+  );
+  const categoryLabel = CATEGORIES.find(c => c.id === category)?.label || "";
+
   const runScan = async () => {
     const v = videoRef.current;
     if (!v || !v.duration) return;
@@ -71,11 +83,12 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
     try {
       const res = await analyzeVideo(v, { samples: 24, onProgress: setScanProgress });
       if (!res.ok) {
-        setScanState("error"); setScanError(res.reason); setMetrics(null);
+        setScanState("error"); setScanError(res.reason); setMetrics(null); setMarkers(null);
         return;
       }
-      setMetrics(res.metrics); setDetectRate(res.detectRate);
-      const triggered = evaluateRules(res.metrics, rules).map(i => ({ ...i, use: true }));
+      setMetrics(res.metrics); setMarkers(res.markers); setDetectRate(res.detectRate);
+      // 選択中の動作タイプのルールだけで評価する
+      const triggered = evaluateRules(res.metrics, categoryRules).map(i => ({ ...i, use: true }));
       setIssues(triggered);
       // 推奨ドリルを自動で選択に追加（既存の選択は維持）
       const sug = suggestDrills(triggered, drills);
@@ -84,8 +97,15 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
     } catch (e) {
       console.error(e);
       setScanState("error");
-      setScanError("姿勢推定モデルの読み込みに失敗しました。通信環境を確認して再度お試しください。");
+      setScanError(`姿勢推定の読み込みに失敗しました：${e?.message || e}。通信環境を確認して再度お試しください。`);
     }
+  };
+
+  // 課題 → 対応するマーカー（膝角度は「腰高（>）」と「膝抜け（<）」で最悪の瞬間が逆になる）
+  const markerFor = (issue) => {
+    if (!markers) return null;
+    if (issue.metric === "kneeMinDeg" && issue.op === ">") return markers.kneeMinDeg_high || null;
+    return markers[issue.metric] || null;
   };
 
   const selectedDrills = useMemo(
@@ -116,11 +136,16 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
       id: `h${Date.now()}`,
       date: new Date().toISOString(),
       studentName: studentName.trim() || "（名前なし）",
+      category,
       tags: issues.filter(i => i.use).map(i => i.label),
       metrics,
       text: draft,
     };
     setHistory([entry, ...history].slice(0, 300));
+  };
+
+  const exportReport = () => {
+    openReportWindow({ studentName, categoryLabel, draft, images: reportImages });
   };
 
   return (
@@ -129,11 +154,21 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
       <input value={studentName} onChange={e => setStudentName(e.target.value)}
         placeholder="例：太郎" style={P.input} />
 
+      <label style={P.label}>動作タイプ（分析に使うルールが切り替わります）</label>
+      <div style={{ display: "flex", gap: 5 }}>
+        {CATEGORIES.map(c => (
+          <button key={c.id} onClick={() => { setCategory(c.id); setIssues([]); setScanState("idle"); }}
+            style={{ ...P.chip, flex: 1, textAlign: "center", padding: "7px 4px", ...(category === c.id ? P.chipOn : {}) }}>
+            {c.icon} {c.label}
+          </button>
+        ))}
+      </div>
+
       <button onClick={runScan} disabled={!hasVideo || scanState === "scanning"}
         style={{ ...P.primaryBtn, opacity: !hasVideo || scanState === "scanning" ? 0.5 : 1, width: "100%", marginTop: 10 }}>
-        {scanState === "scanning" ? `解析中... ${scanProgress}%` : "🤖 自動計測を実行"}
+        {scanState === "scanning" ? `解析中... ${scanProgress}%` : `🤖 ${categoryLabel}として自動計測`}
       </button>
-      {!hasVideo && <div style={P.note}>※ 先に動画を読み込んでください</div>}
+      {!hasVideo && <div style={P.note}>※ 先に「分析」画面で動画を読み込んでください</div>}
       {scanState === "scanning" && (
         <div style={P.progressWrap}><div style={{ ...P.progressFill, width: `${scanProgress}%` }} /></div>
       )}
@@ -154,19 +189,32 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
 
       {scanState === "done" && (
         <div style={P.card}>
-          <div style={P.cardTitle}>🚩 検出された課題（{issues.length}件）</div>
-          {issues.length === 0 && <div style={P.note}>ルールに該当する課題はありませんでした👏</div>}
-          {issues.map((i, idx) => (
-            <label key={i.id} style={P.checkRow}>
-              <input type="checkbox" checked={i.use}
-                onChange={() => setIssues(prev => prev.map((x, j) => j === idx ? { ...x, use: !x.use } : x))} />
-              <span>
-                <b style={{ color: "#ffea00" }}>{i.label}</b>
-                <span style={{ color: "#6e7681" }}>（実測 {i.value} / 基準 {i.op}{i.threshold}）</span><br />
-                <span style={{ color: "#8b949e" }}>{i.comment}</span>
-              </span>
-            </label>
-          ))}
+          <div style={P.cardTitle}>🚩 検出された課題（{categoryLabel}・{issues.length}件）</div>
+          {issues.length === 0 && <div style={P.note}>ルールに該当する課題はありませんでした👏 しきい値は「ルール」タブで調整できます。</div>}
+          {issues.map((i, idx) => {
+            const mk = markerFor(i);
+            return (
+              <div key={i.id} style={{ borderBottom: "1px solid #1c2128", padding: "5px 0" }}>
+                <label style={{ ...P.checkRow, padding: 0 }}>
+                  <input type="checkbox" checked={i.use}
+                    onChange={() => setIssues(prev => prev.map((x, j) => j === idx ? { ...x, use: !x.use } : x))} />
+                  <span>
+                    <b style={{ color: "#ffea00" }}>{i.label}</b>
+                    <span style={{ color: "#6e7681" }}>（実測 {i.value} / 基準 {i.op}{i.threshold}）</span><br />
+                    <span style={{ color: "#8b949e" }}>{i.comment}</span>
+                  </span>
+                </label>
+                {mk && (
+                  <button onClick={() => onShowMarker?.(mk, i.label)}
+                    style={{ ...P.miniBtn, color: "#ffea00", borderColor: "#ffea00", marginTop: 3, marginLeft: 22 }}
+                    title="該当の瞬間へジャンプし、部位に丸を自動描画します">
+                    📍 動画で確認（{mk.t.toFixed(1)}秒地点）
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <div style={{ ...P.note, marginTop: 6 }}>📍を押すと該当時刻へジャンプし、部位に丸とラベルが自動で入ります（描画は編集・削除可）。その画面を「📎 レポートへ」で添付できます。</div>
         </div>
       )}
 
@@ -220,6 +268,26 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
         </button>
         <button onClick={saveToHistory} disabled={!draft.trim()}
           style={{ ...P.btn, opacity: draft.trim() ? 1 : 0.5 }}>💾 履歴へ</button>
+      </div>
+
+      <div style={P.card}>
+        <div style={P.cardTitle}>📄 レポート出力（添付画像 {reportImages.length}枚）</div>
+        {reportImages.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
+            {reportImages.map((src, i) => (
+              <div key={i} style={{ position: "relative", width: 70 }}>
+                <img src={src} alt={`添付${i + 1}`} style={{ width: "100%", borderRadius: 4, border: "1px solid #30363d", display: "block" }} />
+                <button onClick={() => setReportImages(prev => prev.filter((_, j) => j !== i))}
+                  style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: "50%", border: "none", background: "#ff4444", color: "#fff", fontSize: 10, cursor: "pointer", lineHeight: 1 }}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={P.note}>動画に丸や矢印を描いた画面を、ヘッダーの「📎 レポートへ」で添付 → 文面と合わせて印刷用レポートに。これまで手作業で作っていたPDFがこの流れで完成します。</div>
+        <button onClick={exportReport} disabled={!draft.trim() && reportImages.length === 0}
+          style={{ ...P.primaryBtn, width: "100%", marginTop: 8, background: "linear-gradient(135deg,#40c4ff,#0091ea)", opacity: (draft.trim() || reportImages.length > 0) ? 1 : 0.5 }}>
+          📄 レポートを開く（印刷 / PDF保存）
+        </button>
       </div>
     </div>
   );
@@ -440,13 +508,26 @@ function DrillForm({ editing, setEditing, onSave, onCancel, onAttachVideo, onDet
 
 /* ── ルール編集タブ ───────────────────────── */
 function RulesTab({ rules, setRules }) {
+  const [catFilter, setCatFilter] = useState("batting");
   const upd = (id, patch) => setRules(prev => prev.map(r => r.id === id ? { ...r, ...patch } : r));
+  const shown = rules.filter(r => (r.category || "batting") === catFilter);
+  const catLabel = CATEGORIES.find(c => c.id === catFilter)?.label;
+
   return (
     <div>
       <div style={{ ...P.note, marginBottom: 8 }}>
-        自動計測の値がしきい値を超えると、課題としてコメント案とドリルを提案します。数値・文面は自由に調整できます。
+        自動計測の値がしきい値を超えると、課題としてコメント案とドリルを提案します。動作タイプごとにルールが分かれており、数値・文面は自由に調整できます。
       </div>
-      {rules.map(r => (
+      <div style={{ display: "flex", gap: 5, marginBottom: 4 }}>
+        {CATEGORIES.map(c => (
+          <button key={c.id} onClick={() => setCatFilter(c.id)}
+            style={{ ...P.chip, flex: 1, textAlign: "center", padding: "7px 4px", ...(catFilter === c.id ? P.chipOn : {}) }}>
+            {c.icon} {c.label}
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 && <div style={{ ...P.note, marginTop: 8 }}>{catLabel}のルールがありません。下の「＋」で追加してください。</div>}
+      {shown.map(r => (
         <div key={r.id} style={{ ...P.card, marginTop: 8, opacity: r.enabled ? 1 : 0.5 }}>
           <label style={P.checkRow}>
             <input type="checkbox" checked={r.enabled} onChange={() => upd(r.id, { enabled: !r.enabled })} />
@@ -463,6 +544,12 @@ function RulesTab({ rules, setRules }) {
             <input type="number" value={r.threshold} onChange={e => upd(r.id, { threshold: Number(e.target.value) })}
               style={{ ...P.input, width: 64, margin: 0 }} />
           </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
+            <span style={{ fontSize: 10, color: "#6e7681" }}>動作タイプ</span>
+            <select value={r.category || "batting"} onChange={e => upd(r.id, { category: e.target.value })} style={{ ...P.input, flex: 1, margin: 0 }}>
+              {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
+            </select>
+          </div>
           <textarea value={r.comment} onChange={e => upd(r.id, { comment: e.target.value })}
             style={{ ...P.input, height: 56, resize: "vertical", margin: 0 }} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
@@ -477,9 +564,11 @@ function RulesTab({ rules, setRules }) {
         </div>
       ))}
       <button onClick={() => setRules(prev => [...prev, {
-        id: `r${Date.now()}`, enabled: true, metric: METRIC_DEFS[0].key, op: ">", threshold: 10,
+        id: `r${Date.now()}`, category: catFilter, enabled: true, metric: METRIC_DEFS[0].key, op: ">", threshold: 10,
         label: "新しいルール", comment: "", drillTags: [],
-      }])} style={{ ...P.primaryBtn, width: "100%", marginTop: 10 }}>＋ ルールを追加</button>
+      }])} style={{ ...P.primaryBtn, width: "100%", marginTop: 10 }}>＋ {catLabel}のルールを追加</button>
+      <button onClick={() => { if (confirm("初期ルールセットを取り込みます（あなたが編集・追加したルールは残ります）。よろしいですか？")) setRules(prev => migrateRules(prev)); }}
+        style={{ ...P.btn, width: "100%", marginTop: 6 }}>🔄 初期ルールを取り込み直す</button>
     </div>
   );
 }
@@ -510,6 +599,7 @@ function HistoryTab({ history, setHistory }) {
             <span style={{ fontSize: 10, color: "#6e7681" }}>{new Date(h.date).toLocaleDateString("ja-JP")}</span>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, margin: "4px 0" }}>
+            {h.category && <span style={{ ...P.tagBadge, color: "#ffea00", borderColor: "rgba(255,234,0,0.4)", background: "rgba(255,234,0,0.08)" }}>{CATEGORIES.find(c => c.id === h.category)?.label || h.category}</span>}
             {(h.tags || []).map(t => <span key={t} style={P.tagBadge}>{t}</span>)}
           </div>
           <div style={{ fontSize: 11, color: "#8b949e", whiteSpace: "pre-wrap", maxHeight: 90, overflow: "hidden", lineHeight: 1.6 }}>{h.text}</div>
