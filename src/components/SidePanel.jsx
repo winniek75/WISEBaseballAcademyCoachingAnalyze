@@ -1,0 +1,441 @@
+import { useState, useMemo, useRef } from "react";
+import { analyzeVideo } from "../lib/pose";
+import { evaluateRules, suggestDrills, buildDraft } from "../lib/rules";
+import { ALL_TAGS, METRIC_DEFS, GOOD_POINT_PRESETS, OPENING_PRESETS, CLOSING_PRESETS } from "../lib/defaults";
+import { exportAll, importAll } from "../lib/store";
+
+const TABS = [
+  { id: "ai", label: "🤖 AI分析" },
+  { id: "drills", label: "📚 ドリル" },
+  { id: "rules", label: "⚙ ルール" },
+  { id: "history", label: "🕘 履歴" },
+];
+
+export default function SidePanel({
+  videoRef, hasVideo,
+  drills, setDrills,
+  selectedDrillIds, setSelectedDrillIds,
+  rules, setRules,
+  history, setHistory,
+  onClose,
+}) {
+  const [tab, setTab] = useState("ai");
+
+  return (
+    <div style={P.panel}>
+      <div style={P.tabBar}>
+        {TABS.map(t => (
+          <button key={t.id} onClick={() => setTab(t.id)}
+            style={{ ...P.tabBtn, ...(tab === t.id ? P.tabBtnActive : {}) }}>{t.label}</button>
+        ))}
+        <button onClick={onClose} style={{ ...P.tabBtn, marginLeft: "auto", flex: "0 0 auto", color: "#6e7681" }}>✕</button>
+      </div>
+      <div style={P.body}>
+        {tab === "ai" && (
+          <AiTab videoRef={videoRef} hasVideo={hasVideo} rules={rules}
+            drills={drills} selectedDrillIds={selectedDrillIds} setSelectedDrillIds={setSelectedDrillIds}
+            history={history} setHistory={setHistory} />
+        )}
+        {tab === "drills" && (
+          <DrillsTab drills={drills} setDrills={setDrills}
+            selectedDrillIds={selectedDrillIds} setSelectedDrillIds={setSelectedDrillIds} />
+        )}
+        {tab === "rules" && <RulesTab rules={rules} setRules={setRules} />}
+        {tab === "history" && <HistoryTab history={history} setHistory={setHistory} />}
+      </div>
+    </div>
+  );
+}
+
+/* ── AI分析タブ：計測 → ルール判定 → 下書き ─────────────── */
+function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelectedDrillIds, history, setHistory }) {
+  const [studentName, setStudentName] = useState("");
+  const [scanState, setScanState] = useState("idle"); // idle | scanning | done | error
+  const [scanProgress, setScanProgress] = useState(0);
+  const [scanError, setScanError] = useState("");
+  const [metrics, setMetrics] = useState(null);
+  const [detectRate, setDetectRate] = useState(null);
+  const [issues, setIssues] = useState([]);          // 判定された課題（採用チェック付き）
+  const [goodPoints, setGoodPoints] = useState([]);
+  const [opening, setOpening] = useState(OPENING_PRESETS[0]);
+  const [closing, setClosing] = useState(CLOSING_PRESETS[0]);
+  const [draft, setDraft] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const runScan = async () => {
+    const v = videoRef.current;
+    if (!v || !v.duration) return;
+    setScanState("scanning"); setScanProgress(0); setScanError("");
+    try {
+      const res = await analyzeVideo(v, { samples: 24, onProgress: setScanProgress });
+      if (!res.ok) {
+        setScanState("error"); setScanError(res.reason); setMetrics(null);
+        return;
+      }
+      setMetrics(res.metrics); setDetectRate(res.detectRate);
+      const triggered = evaluateRules(res.metrics, rules).map(i => ({ ...i, use: true }));
+      setIssues(triggered);
+      // 推奨ドリルを自動で選択に追加（既存の選択は維持）
+      const sug = suggestDrills(triggered, drills);
+      setSelectedDrillIds(prev => Array.from(new Set([...prev, ...sug.map(d => d.id)])));
+      setScanState("done");
+    } catch (e) {
+      console.error(e);
+      setScanState("error");
+      setScanError("姿勢推定モデルの読み込みに失敗しました。通信環境を確認して再度お試しください。");
+    }
+  };
+
+  const selectedDrills = useMemo(
+    () => drills.filter(d => selectedDrillIds.includes(d.id)),
+    [drills, selectedDrillIds]
+  );
+
+  const generateDraft = () => {
+    setDraft(buildDraft({
+      studentName, opening,
+      goodPoints,
+      issues: issues.filter(i => i.use),
+      drills: selectedDrills,
+      closing,
+    }));
+  };
+
+  const copyDraft = async () => {
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopied(true); setTimeout(() => setCopied(false), 2000);
+    } catch { /* noop */ }
+  };
+
+  const saveToHistory = () => {
+    if (!draft.trim()) return;
+    const entry = {
+      id: `h${Date.now()}`,
+      date: new Date().toISOString(),
+      studentName: studentName.trim() || "（名前なし）",
+      tags: issues.filter(i => i.use).map(i => i.label),
+      metrics,
+      text: draft,
+    };
+    setHistory([entry, ...history].slice(0, 300));
+  };
+
+  return (
+    <div>
+      <label style={P.label}>生徒名</label>
+      <input value={studentName} onChange={e => setStudentName(e.target.value)}
+        placeholder="例：太郎" style={P.input} />
+
+      <button onClick={runScan} disabled={!hasVideo || scanState === "scanning"}
+        style={{ ...P.primaryBtn, opacity: !hasVideo || scanState === "scanning" ? 0.5 : 1, width: "100%", marginTop: 10 }}>
+        {scanState === "scanning" ? `解析中... ${scanProgress}%` : "🤖 自動計測を実行"}
+      </button>
+      {!hasVideo && <div style={P.note}>※ 先に動画を読み込んでください</div>}
+      {scanState === "scanning" && (
+        <div style={P.progressWrap}><div style={{ ...P.progressFill, width: `${scanProgress}%` }} /></div>
+      )}
+      {scanState === "error" && <div style={{ ...P.note, color: "#ff8a65" }}>⚠ {scanError}</div>}
+
+      {metrics && (
+        <div style={P.card}>
+          <div style={P.cardTitle}>📐 計測結果 <span style={{ color: "#6e7681", fontWeight: 400 }}>（検出率 {detectRate}%）</span></div>
+          {METRIC_DEFS.map(m => (
+            <div key={m.key} style={P.metricRow}>
+              <span style={{ color: "#8b949e" }}>{m.label}</span>
+              <span style={{ color: "#e8eaf0", fontWeight: 700 }}>{metrics[m.key]}<span style={{ color: "#6e7681", fontWeight: 400, fontSize: 10 }}> {m.unit}</span></span>
+            </div>
+          ))}
+          <div style={{ ...P.note, marginTop: 6 }}>※ 撮影角度により誤差が出ます。最終判断は必ずコーチの目で。</div>
+        </div>
+      )}
+
+      {scanState === "done" && (
+        <div style={P.card}>
+          <div style={P.cardTitle}>🚩 検出された課題（{issues.length}件）</div>
+          {issues.length === 0 && <div style={P.note}>ルールに該当する課題はありませんでした👏</div>}
+          {issues.map((i, idx) => (
+            <label key={i.id} style={P.checkRow}>
+              <input type="checkbox" checked={i.use}
+                onChange={() => setIssues(prev => prev.map((x, j) => j === idx ? { ...x, use: !x.use } : x))} />
+              <span>
+                <b style={{ color: "#ffea00" }}>{i.label}</b>
+                <span style={{ color: "#6e7681" }}>（実測 {i.value} / 基準 {i.op}{i.threshold}）</span><br />
+                <span style={{ color: "#8b949e" }}>{i.comment}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+
+      <div style={P.card}>
+        <div style={P.cardTitle}>👍 良い点（タップで追加）</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+          {GOOD_POINT_PRESETS.map(g => {
+            const on = goodPoints.includes(g);
+            return (
+              <button key={g} onClick={() => setGoodPoints(p => on ? p.filter(x => x !== g) : [...p, g])}
+                style={{ ...P.chip, ...(on ? P.chipOn : {}) }}>{g}</button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div style={P.card}>
+        <div style={P.cardTitle}>📋 メニュー（{selectedDrills.length}件選択中）</div>
+        {selectedDrills.length === 0
+          ? <div style={P.note}>「ドリル」タブから選択、または自動計測で推奨が入ります</div>
+          : selectedDrills.map(d => (
+            <div key={d.id} style={P.metricRow}>
+              <span style={{ color: "#c9d1d9" }}>{d.name} {d.reps}</span>
+              <button onClick={() => setSelectedDrillIds(prev => prev.filter(id => id !== d.id))}
+                style={P.miniBtn}>外す</button>
+            </div>
+          ))}
+      </div>
+
+      <label style={P.label}>書き出し</label>
+      <select value={opening} onChange={e => setOpening(e.target.value)} style={P.input}>
+        {OPENING_PRESETS.map(o => <option key={o} value={o}>{o}</option>)}
+      </select>
+      <label style={P.label}>結び</label>
+      <select value={closing} onChange={e => setClosing(e.target.value)} style={P.input}>
+        {CLOSING_PRESETS.map(c => <option key={c} value={c}>{c}</option>)}
+      </select>
+
+      <button onClick={generateDraft} style={{ ...P.primaryBtn, width: "100%", marginTop: 10 }}>
+        ✍ 下書きを生成
+      </button>
+
+      <textarea value={draft} onChange={e => setDraft(e.target.value)}
+        placeholder="ここに下書きが生成されます。自由に添削してください。"
+        style={{ ...P.input, height: 220, marginTop: 8, lineHeight: 1.7, resize: "vertical" }} />
+
+      <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+        <button onClick={copyDraft} disabled={!draft.trim()}
+          style={{ ...P.primaryBtn, flex: 1, opacity: draft.trim() ? 1 : 0.5 }}>
+          {copied ? "✅ コピーしました" : "📋 コピー（LINEに貼付）"}
+        </button>
+        <button onClick={saveToHistory} disabled={!draft.trim()}
+          style={{ ...P.btn, opacity: draft.trim() ? 1 : 0.5 }}>💾 履歴へ</button>
+      </div>
+    </div>
+  );
+}
+
+/* ── ドリルライブラリタブ ─────────────────────── */
+const EMPTY_DRILL = { name: "", reps: "", tags: [], note: "", videoUrl: "" };
+
+function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds }) {
+  const [filterTag, setFilterTag] = useState("");
+  const [editing, setEditing] = useState(null); // null | {id?, ...form}
+  const importRef = useRef(null);
+  const [importMsg, setImportMsg] = useState("");
+
+  const shown = filterTag ? drills.filter(d => d.tags?.includes(filterTag)) : drills;
+
+  const saveDrill = () => {
+    if (!editing?.name?.trim()) return;
+    if (editing.id) {
+      setDrills(prev => prev.map(d => d.id === editing.id ? { ...editing } : d));
+    } else {
+      setDrills(prev => [...prev, { ...editing, id: `d${Date.now()}` }]);
+    }
+    setEditing(null);
+  };
+
+  return (
+    <div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 10 }}>
+        <button onClick={() => setFilterTag("")}
+          style={{ ...P.chip, ...(filterTag === "" ? P.chipOn : {}) }}>すべて</button>
+        {ALL_TAGS.map(t => (
+          <button key={t} onClick={() => setFilterTag(t)}
+            style={{ ...P.chip, ...(filterTag === t ? P.chipOn : {}) }}>{t}</button>
+        ))}
+      </div>
+
+      {shown.map(d => {
+        const on = selectedDrillIds.includes(d.id);
+        return (
+          <div key={d.id} style={{ ...P.card, marginTop: 8, borderColor: on ? "#00e676" : "#21262d" }}>
+            <label style={{ ...P.checkRow, marginBottom: 4 }}>
+              <input type="checkbox" checked={on}
+                onChange={() => setSelectedDrillIds(prev => on ? prev.filter(id => id !== d.id) : [...prev, d.id])} />
+              <b style={{ color: "#e8eaf0" }}>{d.name} <span style={{ color: "#00e676" }}>{d.reps}</span></b>
+            </label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 4 }}>
+              {(d.tags || []).map(t => <span key={t} style={P.tagBadge}>{t}</span>)}
+            </div>
+            {d.note && <div style={{ fontSize: 11, color: "#8b949e", lineHeight: 1.6 }}>{d.note}</div>}
+            {d.videoUrl && <div style={{ fontSize: 11, color: "#40c4ff", wordBreak: "break-all" }}>🎬 {d.videoUrl}</div>}
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <button onClick={() => setEditing({ ...EMPTY_DRILL, ...d })} style={P.miniBtn}>✎ 編集</button>
+              <button onClick={() => { setDrills(prev => prev.filter(x => x.id !== d.id)); setSelectedDrillIds(prev => prev.filter(id => id !== d.id)); }}
+                style={{ ...P.miniBtn, color: "#ff4444" }}>🗑 削除</button>
+            </div>
+          </div>
+        );
+      })}
+
+      {editing ? (
+        <div style={{ ...P.card, marginTop: 10, borderColor: "#40c4ff" }}>
+          <div style={P.cardTitle}>{editing.id ? "ドリルを編集" : "新しいドリル"}</div>
+          <label style={P.label}>ドリル名 *</label>
+          <input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} style={P.input} />
+          <label style={P.label}>回数（例：×20 / 30秒×3）</label>
+          <input value={editing.reps} onChange={e => setEditing({ ...editing, reps: e.target.value })} style={P.input} />
+          <label style={P.label}>タグ</label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            {ALL_TAGS.map(t => {
+              const on = editing.tags.includes(t);
+              return <button key={t} onClick={() => setEditing({ ...editing, tags: on ? editing.tags.filter(x => x !== t) : [...editing.tags, t] })}
+                style={{ ...P.chip, ...(on ? P.chipOn : {}) }}>{t}</button>;
+            })}
+          </div>
+          <label style={P.label}>ポイント・注意点</label>
+          <textarea value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })}
+            style={{ ...P.input, height: 60, resize: "vertical" }} />
+          <label style={P.label}>お手本動画URL（YouTube限定公開など・任意）</label>
+          <input value={editing.videoUrl} onChange={e => setEditing({ ...editing, videoUrl: e.target.value })} style={P.input} placeholder="https://..." />
+          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+            <button onClick={saveDrill} style={{ ...P.primaryBtn, flex: 1 }}>保存</button>
+            <button onClick={() => setEditing(null)} style={P.btn}>キャンセル</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={() => setEditing({ ...EMPTY_DRILL })} style={{ ...P.primaryBtn, width: "100%", marginTop: 10 }}>
+          ＋ ドリルを追加
+        </button>
+      )}
+
+      <div style={{ ...P.card, marginTop: 12 }}>
+        <div style={P.cardTitle}>💾 バックアップ（ドリル・ルール・履歴すべて）</div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button onClick={exportAll} style={{ ...P.btn, flex: 1 }}>⬇ エクスポート</button>
+          <button onClick={() => importRef.current?.click()} style={{ ...P.btn, flex: 1 }}>⬆ インポート</button>
+        </div>
+        {importMsg && <div style={{ ...P.note, marginTop: 4 }}>{importMsg}</div>}
+        <input ref={importRef} type="file" accept="application/json" style={{ display: "none" }}
+          onChange={e => {
+            const f = e.target.files[0];
+            if (f) importAll(f, ok => {
+              setImportMsg(ok ? "✅ 読み込みました。ページを再読み込みすると反映されます。" : "⚠ ファイル形式が違います");
+            });
+            e.target.value = "";
+          }} />
+        <div style={{ ...P.note, marginTop: 4 }}>※ データはこの端末のブラウザ内にのみ保存されます。PC買い替え時はエクスポートを。</div>
+      </div>
+    </div>
+  );
+}
+
+/* ── ルール編集タブ ───────────────────────── */
+function RulesTab({ rules, setRules }) {
+  const upd = (id, patch) => setRules(prev => prev.map(r => r.id === id ? { ...r, ...patch } : r));
+  return (
+    <div>
+      <div style={{ ...P.note, marginBottom: 8 }}>
+        自動計測の値がしきい値を超えると、課題としてコメント案とドリルを提案します。数値・文面は自由に調整できます。
+      </div>
+      {rules.map(r => (
+        <div key={r.id} style={{ ...P.card, marginTop: 8, opacity: r.enabled ? 1 : 0.5 }}>
+          <label style={P.checkRow}>
+            <input type="checkbox" checked={r.enabled} onChange={() => upd(r.id, { enabled: !r.enabled })} />
+            <input value={r.label} onChange={e => upd(r.id, { label: e.target.value })}
+              style={{ ...P.input, fontWeight: 700, margin: 0 }} />
+          </label>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "6px 0" }}>
+            <select value={r.metric} onChange={e => upd(r.id, { metric: e.target.value })} style={{ ...P.input, flex: 1, margin: 0 }}>
+              {METRIC_DEFS.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+            <select value={r.op} onChange={e => upd(r.id, { op: e.target.value })} style={{ ...P.input, width: 56, margin: 0 }}>
+              <option value=">">＞</option><option value="<">＜</option>
+            </select>
+            <input type="number" value={r.threshold} onChange={e => upd(r.id, { threshold: Number(e.target.value) })}
+              style={{ ...P.input, width: 64, margin: 0 }} />
+          </div>
+          <textarea value={r.comment} onChange={e => upd(r.id, { comment: e.target.value })}
+            style={{ ...P.input, height: 56, resize: "vertical", margin: 0 }} />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+            {ALL_TAGS.map(t => {
+              const on = (r.drillTags || []).includes(t);
+              return <button key={t} onClick={() => upd(r.id, { drillTags: on ? r.drillTags.filter(x => x !== t) : [...(r.drillTags || []), t] })}
+                style={{ ...P.chip, ...(on ? P.chipOn : {}) }}>{t}</button>;
+            })}
+          </div>
+          <button onClick={() => setRules(prev => prev.filter(x => x.id !== r.id))}
+            style={{ ...P.miniBtn, color: "#ff4444", marginTop: 6 }}>🗑 このルールを削除</button>
+        </div>
+      ))}
+      <button onClick={() => setRules(prev => [...prev, {
+        id: `r${Date.now()}`, enabled: true, metric: METRIC_DEFS[0].key, op: ">", threshold: 10,
+        label: "新しいルール", comment: "", drillTags: [],
+      }])} style={{ ...P.primaryBtn, width: "100%", marginTop: 10 }}>＋ ルールを追加</button>
+    </div>
+  );
+}
+
+/* ── 履歴タブ ─────────────────────────────── */
+function HistoryTab({ history, setHistory }) {
+  const [q, setQ] = useState("");
+  const [copiedId, setCopiedId] = useState(null);
+  const shown = q.trim()
+    ? history.filter(h => h.studentName.includes(q.trim()) || h.tags?.some(t => t.includes(q.trim())))
+    : history;
+
+  const copy = async (h) => {
+    try {
+      await navigator.clipboard.writeText(h.text);
+      setCopiedId(h.id); setTimeout(() => setCopiedId(null), 1500);
+    } catch { /* noop */ }
+  };
+
+  return (
+    <div>
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 生徒名・課題タグで検索" style={P.input} />
+      {shown.length === 0 && <div style={{ ...P.note, marginTop: 10 }}>まだ履歴がありません。「AI分析」タブで下書きを保存すると、生徒ごとの指導記録として蓄積され、次回の下書きに再利用できます。</div>}
+      {shown.map(h => (
+        <div key={h.id} style={{ ...P.card, marginTop: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <b style={{ color: "#e8eaf0" }}>{h.studentName}</b>
+            <span style={{ fontSize: 10, color: "#6e7681" }}>{new Date(h.date).toLocaleDateString("ja-JP")}</span>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, margin: "4px 0" }}>
+            {(h.tags || []).map(t => <span key={t} style={P.tagBadge}>{t}</span>)}
+          </div>
+          <div style={{ fontSize: 11, color: "#8b949e", whiteSpace: "pre-wrap", maxHeight: 90, overflow: "hidden", lineHeight: 1.6 }}>{h.text}</div>
+          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+            <button onClick={() => copy(h)} style={P.miniBtn}>{copiedId === h.id ? "✅ コピー済" : "📋 コピーして再利用"}</button>
+            <button onClick={() => setHistory(prev => prev.filter(x => x.id !== h.id))}
+              style={{ ...P.miniBtn, color: "#ff4444" }}>🗑</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ── パネル用スタイル ─────────────────────── */
+const P = {
+  panel: { width: 340, flexShrink: 0, background: "#0d1117", borderLeft: "1px solid #21262d", display: "flex", flexDirection: "column", overflow: "hidden" },
+  tabBar: { display: "flex", borderBottom: "1px solid #21262d", flexShrink: 0 },
+  tabBtn: { flex: 1, background: "transparent", border: "none", borderBottom: "2px solid transparent", color: "#8b949e", padding: "10px 4px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
+  tabBtnActive: { color: "#00e676", borderBottom: "2px solid #00e676", background: "rgba(0,230,118,0.05)" },
+  body: { flex: 1, overflowY: "auto", padding: 12 },
+  label: { display: "block", fontSize: 10, color: "#6e7681", fontWeight: 700, margin: "10px 0 3px", letterSpacing: 0.5 },
+  input: { width: "100%", boxSizing: "border-box", background: "#161b22", border: "1px solid #30363d", borderRadius: 6, color: "#e8eaf0", padding: "7px 9px", fontSize: 12, fontFamily: "inherit", outline: "none", marginBottom: 2 },
+  primaryBtn: { background: "linear-gradient(135deg,#00e676,#00b248)", border: "none", borderRadius: 6, padding: "9px 12px", color: "#000", fontWeight: 700, cursor: "pointer", fontSize: 12, fontFamily: "inherit" },
+  btn: { background: "transparent", border: "1px solid #30363d", borderRadius: 6, padding: "8px 12px", color: "#8b949e", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600 },
+  miniBtn: { background: "transparent", border: "1px solid #30363d", borderRadius: 5, padding: "3px 8px", color: "#8b949e", cursor: "pointer", fontSize: 10, fontFamily: "inherit", fontWeight: 600 },
+  card: { background: "#161b22", border: "1px solid #21262d", borderRadius: 8, padding: 10, marginTop: 12 },
+  cardTitle: { fontSize: 11, fontWeight: 700, color: "#c9d1d9", marginBottom: 8 },
+  metricRow: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, padding: "3px 0", borderBottom: "1px solid #1c2128" },
+  checkRow: { display: "flex", gap: 8, alignItems: "flex-start", fontSize: 11, padding: "5px 0", cursor: "pointer", lineHeight: 1.6 },
+  chip: { background: "#161b22", border: "1px solid #30363d", borderRadius: 12, padding: "3px 9px", color: "#8b949e", fontSize: 10, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 },
+  chipOn: { border: "1px solid #00e676", color: "#00e676", background: "rgba(0,230,118,0.1)" },
+  tagBadge: { background: "rgba(64,196,255,0.1)", border: "1px solid rgba(64,196,255,0.3)", borderRadius: 4, padding: "1px 6px", fontSize: 9, color: "#40c4ff", fontWeight: 700 },
+  note: { fontSize: 10, color: "#6e7681", lineHeight: 1.6, marginTop: 4 },
+  progressWrap: { height: 6, background: "#21262d", borderRadius: 3, overflow: "hidden", marginTop: 6 },
+  progressFill: { height: "100%", background: "linear-gradient(90deg,#00e676,#00b248)", transition: "width 0.3s", borderRadius: 3 },
+};

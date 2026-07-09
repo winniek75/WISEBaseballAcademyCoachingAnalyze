@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import SidePanel from "./components/SidePanel";
+import CompareView from "./components/CompareView";
+import { detectFrame, drawSkeleton } from "./lib/pose";
+import { load, save } from "./lib/store";
+import { DEFAULT_DRILLS, DEFAULT_RULES } from "./lib/defaults";
 
 const TOOLS = {
   POINTER: "pointer", ARROW: "arrow", LINE: "line",
@@ -100,6 +105,19 @@ export default function CoachAnalyzer() {
   const [textInput, setTextInput] = useState("");
   const [textPos, setTextPos] = useState(null);
 
+  // View mode / new features
+  const [mode, setMode] = useState("single");       // single | compare
+  const [mirror, setMirror] = useState(false);      // 左右反転
+  const [poseOn, setPoseOn] = useState(false);      // 骨格オーバーレイ
+  const [poseError, setPoseError] = useState("");
+  const [panelOpen, setPanelOpen] = useState(false);
+
+  // 永続データ（localStorage）
+  const [drills, setDrills] = useState(() => load("drills", DEFAULT_DRILLS));
+  const [rules, setRules] = useState(() => load("rules", DEFAULT_RULES));
+  const [history, setHistory] = useState(() => load("history", []));
+  const [selectedDrillIds, setSelectedDrillIds] = useState([]);
+
   // Recording
   const [recState, setRecState] = useState("idle"); // idle | recording | preview
   const [recBlob, setRecBlob] = useState(null);
@@ -122,8 +140,56 @@ export default function CoachAnalyzer() {
   const annotationsRef = useRef(annotations);
   const ffmpegRef = useRef(null);
 
+  const poseCanvasRef = useRef(null);
+  const poseLoopRef = useRef({ running: false, busy: false, raf: 0 });
+
   useEffect(() => { annotationsRef.current = annotations; }, [annotations]);
   useEffect(() => { if (videoRef.current) videoRef.current.playbackRate = speed; }, [speed]);
+
+  // 永続化
+  useEffect(() => { save("drills", drills); }, [drills]);
+  useEffect(() => { save("rules", rules); }, [rules]);
+  useEffect(() => { save("history", history); }, [history]);
+
+  // 骨格オーバーレイ：poseOn の間、約10fpsで姿勢推定して描画
+  useEffect(() => {
+    const state = poseLoopRef.current;
+    const pc = poseCanvasRef.current;
+    if (!poseOn || !videoSrc) {
+      state.running = false;
+      cancelAnimationFrame(state.raf);
+      if (pc) pc.getContext("2d").clearRect(0, 0, pc.width, pc.height);
+      return;
+    }
+    state.running = true;
+    setPoseError("");
+    let lastT = 0;
+    const loop = async (now) => {
+      if (!state.running) return;
+      const v = videoRef.current, c = poseCanvasRef.current;
+      if (v && c && v.readyState >= 2 && now - lastT > 100 && !state.busy) {
+        lastT = now;
+        state.busy = true;
+        try {
+          const lms = await detectFrame(v);
+          if (state.running && c) {
+            const ctx = c.getContext("2d");
+            ctx.clearRect(0, 0, c.width, c.height);
+            drawSkeleton(ctx, lms, c.width, c.height, { mirror });
+          }
+        } catch (e) {
+          console.error("[pose]", e);
+          state.running = false;
+          setPoseOn(false);
+          setPoseError("姿勢推定の読み込みに失敗しました（通信環境をご確認ください）");
+        }
+        state.busy = false;
+      }
+      state.raf = requestAnimationFrame(loop);
+    };
+    state.raf = requestAnimationFrame(loop);
+    return () => { state.running = false; cancelAnimationFrame(state.raf); };
+  }, [poseOn, videoSrc, mirror]);
 
   const redraw = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
@@ -208,6 +274,8 @@ export default function CoachAnalyzer() {
   const handleVideoLoad = () => {
     const v = videoRef.current, c = canvasRef.current; if (!v || !c) return;
     c.width = v.videoWidth || 1280; c.height = v.videoHeight || 720;
+    const pc = poseCanvasRef.current;
+    if (pc) { pc.width = c.width; pc.height = c.height; }
     setVideoSize({ w: v.videoWidth, h: v.videoHeight });
     setDuration(v.duration || 0);
     v.playbackRate = speed;
@@ -384,8 +452,33 @@ export default function CoachAnalyzer() {
             <div style={S.logoSub}>COACHING ANALYZER</div>
           </div>
         </div>
+        <div style={{ display: "flex", gap: 4, marginLeft: 14 }}>
+          {[{ id: "single", label: "🎬 分析" }, { id: "compare", label: "🆚 比較" }].map(m => (
+            <button key={m.id} onClick={() => setMode(m.id)}
+              style={{ ...S.btn, padding: "5px 12px", borderColor: mode === m.id ? "#00e676" : "#30363d", color: mode === m.id ? "#00e676" : "#8b949e", background: mode === m.id ? "rgba(0,230,118,0.1)" : "transparent" }}>
+              {m.label}
+            </button>
+          ))}
+        </div>
         <div style={{ flex: 1 }} />
-        {videoSrc && (
+        <button onClick={() => setPanelOpen(o => !o)}
+          style={{ ...S.btn, borderColor: panelOpen ? "#40c4ff" : "#30363d", color: panelOpen ? "#40c4ff" : "#8b949e", background: panelOpen ? "rgba(64,196,255,0.08)" : "transparent", marginRight: 8 }}>
+          🤖 AI分析・ドリル
+        </button>
+        {mode === "single" && videoSrc && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginRight: 8 }}>
+            <button onClick={() => setMirror(m => !m)} title="左右反転（左打者/右打者の比較に）"
+              style={{ ...S.btn, borderColor: mirror ? "#00e676" : "#30363d", color: mirror ? "#00e676" : "#8b949e" }}>
+              ⇋ 反転
+            </button>
+            <button onClick={() => setPoseOn(p => !p)} title="骨格を自動検出して重ねて表示"
+              style={{ ...S.btn, borderColor: poseOn ? "#ffea00" : "#30363d", color: poseOn ? "#ffea00" : "#8b949e", background: poseOn ? "rgba(255,234,0,0.08)" : "transparent" }}>
+              🦴 骨格
+            </button>
+            <div style={S.divider} />
+          </div>
+        )}
+        {mode === "single" && videoSrc && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {recState === "idle" && (
               <button onClick={startRecording} style={{ ...S.btn, borderColor: "#ff4444", color: "#ff4444", background: "rgba(255,68,68,0.1)" }}>
@@ -429,7 +522,7 @@ export default function CoachAnalyzer() {
 
       <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
         {/* Toolbar */}
-        {videoSrc && (
+        {mode === "single" && videoSrc && (
           <div style={S.toolbar}>
             {toolDefs.map(t => (
               <button key={t.id} title={t.label}
@@ -461,7 +554,9 @@ export default function CoachAnalyzer() {
 
         {/* Main */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          {!videoSrc ? (
+          {mode === "compare" ? (
+            <CompareView />
+          ) : !videoSrc ? (
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}
               onDrop={handleDrop} onDragOver={e => { e.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)}>
               <div onClick={() => fileInputRef.current?.click()}
@@ -487,10 +582,13 @@ export default function CoachAnalyzer() {
                 <div style={{ position: "relative", display: "inline-block", maxWidth: "100%", maxHeight: "calc(100vh - 170px)" }}>
                   <video
                     ref={videoRef} src={videoSrc}
-                    style={{ display: "block", maxWidth: "100%", maxHeight: "calc(100vh - 170px)", objectFit: "contain" }}
+                    style={{ display: "block", maxWidth: "100%", maxHeight: "calc(100vh - 170px)", objectFit: "contain", transform: mirror ? "scaleX(-1)" : "none" }}
                     onLoadedMetadata={handleVideoLoad} onTimeUpdate={handleTimeUpdate}
                     onEnded={() => setIsPlaying(false)} onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)}
                     playsInline preload="auto"
+                  />
+                  <canvas ref={poseCanvasRef}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", pointerEvents: "none", display: poseOn ? "block" : "none" }}
                   />
                   <canvas ref={canvasRef}
                     style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", cursor }}
@@ -554,16 +652,30 @@ export default function CoachAnalyzer() {
             </div>
           )}
         </div>
+
+        {panelOpen && (
+          <SidePanel
+            videoRef={videoRef} hasVideo={!!videoSrc && mode === "single"}
+            drills={drills} setDrills={setDrills}
+            selectedDrillIds={selectedDrillIds} setSelectedDrillIds={setSelectedDrillIds}
+            rules={rules} setRules={setRules}
+            history={history} setHistory={setHistory}
+            onClose={() => setPanelOpen(false)}
+          />
+        )}
       </div>
 
       <input ref={fileInputRef} type="file" accept="video/*" style={{ display: "none" }} onChange={handleFile} />
 
-      {videoSrc && (
+      {mode === "single" && videoSrc && (
         <div style={S.statusBar}>
           <span>{videoSize.w}x{videoSize.h}</span>
           <span>速度: {speed}x</span>
           <span>ツール: {toolDefs.find(t => t.id === tool)?.label}</span>
           <span>描画: {annotations.length}</span>
+          {mirror && <span style={{ color: "#00e676" }}>⇋ 反転中</span>}
+          {poseOn && <span style={{ color: "#ffea00" }}>🦴 骨格ON</span>}
+          {poseError && <span style={{ color: "#ff8a65" }}>⚠ {poseError}</span>}
           {isConverting && <span style={{ color: "#40c4ff" }}>{convMessage}</span>}
         </div>
       )}
