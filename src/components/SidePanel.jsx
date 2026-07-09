@@ -3,6 +3,7 @@ import { analyzeVideo } from "../lib/pose";
 import { evaluateRules, suggestDrills, buildDraft } from "../lib/rules";
 import { ALL_TAGS, METRIC_DEFS, GOOD_POINT_PRESETS, OPENING_PRESETS, CLOSING_PRESETS } from "../lib/defaults";
 import { exportAll, importAll } from "../lib/store";
+import { saveVideo, getVideo, deleteVideo } from "../lib/videoStore";
 
 const TABS = [
   { id: "ai", label: "🤖 AI分析" },
@@ -17,7 +18,7 @@ export default function SidePanel({
   selectedDrillIds, setSelectedDrillIds,
   rules, setRules,
   history, setHistory,
-  onClose,
+  onClose, onLoadToAnalyzer,
 }) {
   const [tab, setTab] = useState("ai");
 
@@ -38,7 +39,8 @@ export default function SidePanel({
         )}
         {tab === "drills" && (
           <DrillsTab drills={drills} setDrills={setDrills}
-            selectedDrillIds={selectedDrillIds} setSelectedDrillIds={setSelectedDrillIds} />
+            selectedDrillIds={selectedDrillIds} setSelectedDrillIds={setSelectedDrillIds}
+            onLoadToAnalyzer={onLoadToAnalyzer} />
         )}
         {tab === "rules" && <RulesTab rules={rules} setRules={setRules} />}
         {tab === "history" && <HistoryTab history={history} setHistory={setHistory} />}
@@ -224,24 +226,83 @@ function AiTab({ videoRef, hasVideo, rules, drills, selectedDrillIds, setSelecte
 }
 
 /* ── ドリルライブラリタブ ─────────────────────── */
-const EMPTY_DRILL = { name: "", reps: "", tags: [], note: "", videoUrl: "" };
+const EMPTY_DRILL = { name: "", reps: "", tags: [], note: "", videoUrl: "", videoKey: "" };
 
-function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds }) {
+function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds, onLoadToAnalyzer }) {
   const [filterTag, setFilterTag] = useState("");
-  const [editing, setEditing] = useState(null); // null | {id?, ...form}
+  const [editing, setEditing] = useState(null); // {id, isNew?, ...form}
+  const [preview, setPreview] = useState(null); // {id, url}
   const importRef = useRef(null);
   const [importMsg, setImportMsg] = useState("");
+  const [busyId, setBusyId] = useState(null);
 
   const shown = filterTag ? drills.filter(d => d.tags?.includes(filterTag)) : drills;
 
   const saveDrill = () => {
     if (!editing?.name?.trim()) return;
-    if (editing.id) {
-      setDrills(prev => prev.map(d => d.id === editing.id ? { ...editing } : d));
+    if (editing.isNew) {
+      const { isNew, ...d } = editing;
+      setDrills(prev => [...prev, d]);
     } else {
-      setDrills(prev => [...prev, { ...editing, id: `d${Date.now()}` }]);
+      setDrills(prev => prev.map(d => d.id === editing.id ? { ...editing } : d));
     }
     setEditing(null);
+  };
+
+  const cancelEdit = async () => {
+    // 新規作成を取りやめた場合、アップロード済み動画も掃除する
+    if (editing?.isNew && editing.videoKey) await deleteVideo(editing.videoKey);
+    setEditing(null);
+  };
+
+  const attachVideo = async (file) => {
+    if (!editing || !file) return;
+    setBusyId(editing.id);
+    try {
+      const key = `drill_${editing.id}`;
+      await saveVideo(key, file);
+      setEditing(e => ({ ...e, videoKey: key }));
+    } catch (err) {
+      console.error(err);
+      alert("動画の保存に失敗しました。ブラウザの空き容量をご確認ください。");
+    }
+    setBusyId(null);
+  };
+
+  const detachVideo = async () => {
+    if (!editing?.videoKey) return;
+    await deleteVideo(editing.videoKey);
+    setEditing(e => ({ ...e, videoKey: "" }));
+  };
+
+  const removeDrill = async (d) => {
+    if (d.videoKey) await deleteVideo(d.videoKey);
+    setDrills(prev => prev.filter(x => x.id !== d.id));
+    setSelectedDrillIds(prev => prev.filter(id => id !== d.id));
+    if (preview?.id === d.id) closePreview();
+  };
+
+  const closePreview = () => {
+    if (preview?.url) URL.revokeObjectURL(preview.url);
+    setPreview(null);
+  };
+
+  const togglePreview = async (d) => {
+    if (preview?.id === d.id) { closePreview(); return; }
+    closePreview();
+    setBusyId(d.id);
+    const blob = await getVideo(d.videoKey);
+    setBusyId(null);
+    if (!blob) { alert("動画が見つかりません。編集から再アップロードしてください。"); return; }
+    setPreview({ id: d.id, url: URL.createObjectURL(blob) });
+  };
+
+  const openInAnalyzer = async (d) => {
+    setBusyId(d.id);
+    const blob = await getVideo(d.videoKey);
+    setBusyId(null);
+    if (!blob) { alert("動画が見つかりません。編集から再アップロードしてください。"); return; }
+    onLoadToAnalyzer?.(URL.createObjectURL(blob));
   };
 
   return (
@@ -256,6 +317,12 @@ function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds })
       </div>
 
       {shown.map(d => {
+        // 編集中のドリルはカードの位置でそのままフォームに切り替わる
+        if (editing && !editing.isNew && editing.id === d.id) {
+          return <DrillForm key={d.id} editing={editing} setEditing={setEditing}
+            onSave={saveDrill} onCancel={cancelEdit}
+            onAttachVideo={attachVideo} onDetachVideo={detachVideo} busy={busyId === d.id} />;
+        }
         const on = selectedDrillIds.includes(d.id);
         return (
           <div key={d.id} style={{ ...P.card, marginTop: 8, borderColor: on ? "#00e676" : "#21262d" }}>
@@ -266,51 +333,45 @@ function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds })
             </label>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 4 }}>
               {(d.tags || []).map(t => <span key={t} style={P.tagBadge}>{t}</span>)}
+              {d.videoKey && <span style={{ ...P.tagBadge, color: "#00e676", borderColor: "rgba(0,230,118,0.4)", background: "rgba(0,230,118,0.08)" }}>🎬 お手本動画あり</span>}
             </div>
             {d.note && <div style={{ fontSize: 11, color: "#8b949e", lineHeight: 1.6 }}>{d.note}</div>}
-            {d.videoUrl && <div style={{ fontSize: 11, color: "#40c4ff", wordBreak: "break-all" }}>🎬 {d.videoUrl}</div>}
-            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-              <button onClick={() => setEditing({ ...EMPTY_DRILL, ...d })} style={P.miniBtn}>✎ 編集</button>
-              <button onClick={() => { setDrills(prev => prev.filter(x => x.id !== d.id)); setSelectedDrillIds(prev => prev.filter(id => id !== d.id)); }}
-                style={{ ...P.miniBtn, color: "#ff4444" }}>🗑 削除</button>
+            {d.videoUrl && <div style={{ fontSize: 11, color: "#40c4ff", wordBreak: "break-all" }}>🔗 {d.videoUrl}</div>}
+            {preview?.id === d.id && (
+              <video src={preview.url} controls playsInline
+                style={{ width: "100%", borderRadius: 6, marginTop: 6, background: "#000" }} />
+            )}
+            <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+              {d.videoKey && (
+                <>
+                  <button onClick={() => togglePreview(d)} style={{ ...P.miniBtn, color: "#00e676", borderColor: "#00e676" }}>
+                    {busyId === d.id ? "..." : preview?.id === d.id ? "⏹ 閉じる" : "▶ お手本を再生"}
+                  </button>
+                  <button onClick={() => openInAnalyzer(d)} style={{ ...P.miniBtn, color: "#40c4ff", borderColor: "#40c4ff" }}>
+                    🎬 分析画面で開く
+                  </button>
+                </>
+              )}
+              <button onClick={() => { closePreview(); setEditing({ ...EMPTY_DRILL, ...d }); }} style={P.miniBtn}>✎ 編集</button>
+              <button onClick={() => removeDrill(d)} style={{ ...P.miniBtn, color: "#ff4444" }}>🗑 削除</button>
             </div>
           </div>
         );
       })}
 
-      {editing ? (
-        <div style={{ ...P.card, marginTop: 10, borderColor: "#40c4ff" }}>
-          <div style={P.cardTitle}>{editing.id ? "ドリルを編集" : "新しいドリル"}</div>
-          <label style={P.label}>ドリル名 *</label>
-          <input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} style={P.input} />
-          <label style={P.label}>回数（例：×20 / 30秒×3）</label>
-          <input value={editing.reps} onChange={e => setEditing({ ...editing, reps: e.target.value })} style={P.input} />
-          <label style={P.label}>タグ</label>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-            {ALL_TAGS.map(t => {
-              const on = editing.tags.includes(t);
-              return <button key={t} onClick={() => setEditing({ ...editing, tags: on ? editing.tags.filter(x => x !== t) : [...editing.tags, t] })}
-                style={{ ...P.chip, ...(on ? P.chipOn : {}) }}>{t}</button>;
-            })}
-          </div>
-          <label style={P.label}>ポイント・注意点</label>
-          <textarea value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })}
-            style={{ ...P.input, height: 60, resize: "vertical" }} />
-          <label style={P.label}>お手本動画URL（YouTube限定公開など・任意）</label>
-          <input value={editing.videoUrl} onChange={e => setEditing({ ...editing, videoUrl: e.target.value })} style={P.input} placeholder="https://..." />
-          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-            <button onClick={saveDrill} style={{ ...P.primaryBtn, flex: 1 }}>保存</button>
-            <button onClick={() => setEditing(null)} style={P.btn}>キャンセル</button>
-          </div>
-        </div>
-      ) : (
-        <button onClick={() => setEditing({ ...EMPTY_DRILL })} style={{ ...P.primaryBtn, width: "100%", marginTop: 10 }}>
+      {editing?.isNew ? (
+        <DrillForm editing={editing} setEditing={setEditing}
+          onSave={saveDrill} onCancel={cancelEdit}
+          onAttachVideo={attachVideo} onDetachVideo={detachVideo} busy={busyId === editing.id} />
+      ) : !editing && (
+        <button onClick={() => setEditing({ ...EMPTY_DRILL, id: `d${Date.now()}`, isNew: true })}
+          style={{ ...P.primaryBtn, width: "100%", marginTop: 10 }}>
           ＋ ドリルを追加
         </button>
       )}
 
       <div style={{ ...P.card, marginTop: 12 }}>
-        <div style={P.cardTitle}>💾 バックアップ（ドリル・ルール・履歴すべて）</div>
+        <div style={P.cardTitle}>💾 バックアップ（ドリル・ルール・履歴）</div>
         <div style={{ display: "flex", gap: 6 }}>
           <button onClick={exportAll} style={{ ...P.btn, flex: 1 }}>⬇ エクスポート</button>
           <button onClick={() => importRef.current?.click()} style={{ ...P.btn, flex: 1 }}>⬆ インポート</button>
@@ -324,7 +385,54 @@ function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds })
             });
             e.target.value = "";
           }} />
-        <div style={{ ...P.note, marginTop: 4 }}>※ データはこの端末のブラウザ内にのみ保存されます。PC買い替え時はエクスポートを。</div>
+        <div style={{ ...P.note, marginTop: 4 }}>※ テキストデータはこの端末のブラウザ内に保存。お手本動画（🎬）は容量が大きいためエクスポート対象外です。動画の元ファイルは別途保管してください。</div>
+      </div>
+    </div>
+  );
+}
+
+/* ドリル編集フォーム（カードの位置にインライン表示） */
+function DrillForm({ editing, setEditing, onSave, onCancel, onAttachVideo, onDetachVideo, busy }) {
+  const videoInputRef = useRef(null);
+  return (
+    <div style={{ ...P.card, marginTop: 8, borderColor: "#40c4ff" }}>
+      <div style={P.cardTitle}>{editing.isNew ? "新しいドリル" : "✎ ドリルを編集"}</div>
+      <label style={P.label}>ドリル名 *</label>
+      <input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} style={P.input} autoFocus />
+      <label style={P.label}>回数（例：×20 / 30秒×3）</label>
+      <input value={editing.reps} onChange={e => setEditing({ ...editing, reps: e.target.value })} style={P.input} />
+      <label style={P.label}>タグ</label>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        {ALL_TAGS.map(t => {
+          const on = editing.tags.includes(t);
+          return <button key={t} onClick={() => setEditing({ ...editing, tags: on ? editing.tags.filter(x => x !== t) : [...editing.tags, t] })}
+            style={{ ...P.chip, ...(on ? P.chipOn : {}) }}>{t}</button>;
+        })}
+      </div>
+      <label style={P.label}>ポイント・注意点</label>
+      <textarea value={editing.note} onChange={e => setEditing({ ...editing, note: e.target.value })}
+        style={{ ...P.input, height: 60, resize: "vertical" }} />
+
+      <label style={P.label}>🎬 お手本動画（コーチが一度撮ればずっと使い回せます）</label>
+      {editing.videoKey ? (
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <span style={{ fontSize: 11, color: "#00e676" }}>✅ 動画を登録済み</span>
+          <button onClick={() => videoInputRef.current?.click()} style={P.miniBtn}>🔄 差し替え</button>
+          <button onClick={onDetachVideo} style={{ ...P.miniBtn, color: "#ff4444" }}>削除</button>
+        </div>
+      ) : (
+        <button onClick={() => videoInputRef.current?.click()} style={{ ...P.btn, width: "100%" }}>
+          {busy ? "保存中..." : "⬆ 動画ファイルをアップロード"}
+        </button>
+      )}
+      <input ref={videoInputRef} type="file" accept="video/*" style={{ display: "none" }}
+        onChange={e => { const f = e.target.files[0]; if (f) onAttachVideo(f); e.target.value = ""; }} />
+
+      <label style={P.label}>外部リンク（YouTube限定公開など・任意）</label>
+      <input value={editing.videoUrl} onChange={e => setEditing({ ...editing, videoUrl: e.target.value })} style={P.input} placeholder="https://..." />
+      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+        <button onClick={onSave} style={{ ...P.primaryBtn, flex: 1 }}>💾 保存</button>
+        <button onClick={onCancel} style={P.btn}>キャンセル</button>
       </div>
     </div>
   );

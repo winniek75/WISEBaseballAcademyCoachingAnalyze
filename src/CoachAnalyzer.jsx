@@ -138,12 +138,14 @@ export default function CoachAnalyzer() {
   const recTimerRef = useRef(null);
   const rafRef = useRef(null);
   const annotationsRef = useRef(annotations);
+  const currentShapeRef = useRef(null);
   const ffmpegRef = useRef(null);
 
   const poseCanvasRef = useRef(null);
   const poseLoopRef = useRef({ running: false, busy: false, raf: 0 });
 
   useEffect(() => { annotationsRef.current = annotations; }, [annotations]);
+  useEffect(() => { currentShapeRef.current = currentShape; }, [currentShape]);
   useEffect(() => { if (videoRef.current) videoRef.current.playbackRate = speed; }, [speed]);
 
   // 永続化
@@ -315,6 +317,7 @@ export default function CoachAnalyzer() {
       rCtx.clearRect(0, 0, recCanvas.width, recCanvas.height);
       rCtx.drawImage(v, 0, 0, recCanvas.width, recCanvas.height);
       annotationsRef.current.forEach(s => renderShape(rCtx, s));
+      if (currentShapeRef.current) renderShape(rCtx, currentShapeRef.current); // 描いている途中の線も録画に反映
       rafRef.current = requestAnimationFrame(drawLoop);
     };
     drawLoop();
@@ -404,13 +407,19 @@ export default function CoachAnalyzer() {
 
   const discardRecording = () => { setRecBlob(null); setRecState("idle"); setRecTime(0); setConvState("idle"); setConvMessage(""); };
 
-  const handleFile = (e) => {
-    const file = e.target.files[0]; if (!file) return;
-    setVideoSrc(URL.createObjectURL(file));
+  // 動画URLを分析画面に読み込む（ドリルのお手本を開く際にも使用）
+  const loadVideoUrl = (url) => {
+    setVideoSrc(url);
     setAnnotations([]); setUndoStack([[]]); setUndoIndex(0);
     setAnglePoints([]); setCurrentShape(null); setTextPos(null);
     setIsPlaying(false); setProgress(0); setCurrentTime(0); setDuration(0);
     setRecState("idle"); setRecBlob(null); setConvState("idle");
+    setMode("single");
+  };
+
+  const handleFile = (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    loadVideoUrl(URL.createObjectURL(file));
     e.target.value = "";
   };
 
@@ -418,9 +427,7 @@ export default function CoachAnalyzer() {
     e.preventDefault(); setIsDragging(false);
     const file = e.dataTransfer.files[0];
     if (file?.type.startsWith("video/")) {
-      setVideoSrc(URL.createObjectURL(file));
-      setAnnotations([]); setUndoStack([[]]); setUndoIndex(0);
-      setIsPlaying(false); setProgress(0); setCurrentTime(0);
+      loadVideoUrl(URL.createObjectURL(file));
     }
   };
 
@@ -510,6 +517,8 @@ export default function CoachAnalyzer() {
                 {convState === "done" && <span style={{ fontSize: 11, color: "#00e676", fontWeight: 700 }}>✅ {convMessage}</span>}
                 {convState === "error" && <span style={{ fontSize: 11, color: "#ff4444" }}>❌ {convMessage}</span>}
                 <button onClick={downloadWebm} style={{ ...S.btn, fontSize: 11 }}>⬇ WebMで保存</button>
+                <button onClick={() => setMode("compare")} title="元動画と解説録画を並べて確認"
+                  style={{ ...S.btn, fontSize: 11, borderColor: "#ffea00", color: "#ffea00" }}>🆚 元動画と比較</button>
                 <button onClick={discardRecording} style={{ ...S.btn, color: "#6e7681" }}>✕ 破棄</button>
               </div>
             )}
@@ -555,7 +564,7 @@ export default function CoachAnalyzer() {
         {/* Main */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           {mode === "compare" ? (
-            <CompareView />
+            <CompareView drills={drills} mainSrc={videoSrc} recBlob={recBlob} />
           ) : !videoSrc ? (
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}
               onDrop={handleDrop} onDragOver={e => { e.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)}>
@@ -661,6 +670,7 @@ export default function CoachAnalyzer() {
             rules={rules} setRules={setRules}
             history={history} setHistory={setHistory}
             onClose={() => setPanelOpen(false)}
+            onLoadToAnalyzer={loadVideoUrl}
           />
         )}
       </div>

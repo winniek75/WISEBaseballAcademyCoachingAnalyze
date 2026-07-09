@@ -1,12 +1,13 @@
 import { useState, useRef } from "react";
+import { getVideo } from "../lib/videoStore";
 
 const SPEEDS = [
   { label: "1/10", value: 0.1 }, { label: "1/4", value: 0.25 },
   { label: "1/2", value: 0.5 }, { label: "3/4", value: 0.75 }, { label: "等速", value: 1 },
 ];
 
-// 2画面同期比較：お手本 vs 生徒、または 先週 vs 今週（Before/After）
-export default function CompareView() {
+// 2画面同期比較：お手本 vs 生徒、先週 vs 今週（Before/After）、元動画 vs 解説録画
+export default function CompareView({ drills = [], mainSrc = null, recBlob = null }) {
   const [srcA, setSrcA] = useState(null);
   const [srcB, setSrcB] = useState(null);
   const [mirrorA, setMirrorA] = useState(false);
@@ -47,15 +48,19 @@ export default function CompareView() {
     v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + (fwd ? 1 / 30 : -1 / 30)));
   };
 
+  const drillsWithVideo = drills.filter(d => d.videoKey);
+
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div style={{ flex: 1, display: "flex", gap: 2, background: "#000", overflow: "hidden" }}>
         <Pane src={srcA} setSrc={setSrcA} videoRef={vA} fileRef={fA}
-          mirror={mirrorA} setMirror={setMirrorA} title="A：お手本 / 先週"
-          onNudge={fwd => nudge(vA, fwd)} onEnded={() => setPlaying(false)} />
+          mirror={mirrorA} setMirror={setMirrorA} title="A：お手本 / 先週 / 元動画"
+          onNudge={fwd => nudge(vA, fwd)} onEnded={() => setPlaying(false)}
+          drillsWithVideo={drillsWithVideo} mainSrc={mainSrc} recBlob={recBlob} />
         <Pane src={srcB} setSrc={setSrcB} videoRef={vB} fileRef={fB}
-          mirror={mirrorB} setMirror={setMirrorB} title="B：生徒 / 今週"
-          onNudge={fwd => nudge(vB, fwd)} onEnded={() => setPlaying(false)} />
+          mirror={mirrorB} setMirror={setMirrorB} title="B：生徒 / 今週 / 解説"
+          onNudge={fwd => nudge(vB, fwd)} onEnded={() => setPlaying(false)}
+          drillsWithVideo={drillsWithVideo} mainSrc={mainSrc} recBlob={recBlob} />
       </div>
       <div style={C.controls}>
         <button onClick={restart} style={C.ctrlBtn}>⏮ 最初から</button>
@@ -82,12 +87,22 @@ export default function CompareView() {
 }
 
 // トップレベル定義（CompareView内で定義すると再レンダリングごとに動画が再マウントされるため）
-function Pane({ src, setSrc, videoRef, fileRef, mirror, setMirror, title, onNudge, onEnded }) {
+function Pane({ src, setSrc, videoRef, fileRef, mirror, setMirror, title, onNudge, onEnded, drillsWithVideo, mainSrc, recBlob }) {
+  const pickSource = async (v) => {
+    if (v === "file") { fileRef.current?.click(); return; }
+    if (v === "main" && mainSrc) { setSrc(mainSrc); return; }
+    if (v === "rec" && recBlob) { setSrc(URL.createObjectURL(recBlob)); return; }
+    if (v.startsWith("drill:")) {
+      const blob = await getVideo(v.slice(6));
+      if (blob) setSrc(URL.createObjectURL(blob));
+      else alert("動画が見つかりません。ドリルの編集から再アップロードしてください。");
+    }
+  };
   return (
     <div style={C.pane}>
       <div style={C.paneHead}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: "#00e676" }}>{title}</span>
-        <div style={{ display: "flex", gap: 4 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: "#00e676", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</span>
+        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
           {src && (
             <>
               <button onClick={() => onNudge(false)} style={C.miniBtn} title="この動画だけ1コマ戻す（頭出し調整）">-1f</button>
@@ -96,7 +111,17 @@ function Pane({ src, setSrc, videoRef, fileRef, mirror, setMirror, title, onNudg
                 style={{ ...C.miniBtn, color: mirror ? "#00e676" : "#8b949e", borderColor: mirror ? "#00e676" : "#30363d" }}>⇋ 反転</button>
             </>
           )}
-          <button onClick={() => fileRef.current?.click()} style={C.miniBtn}>📂 動画</button>
+          <select value="" onChange={e => { pickSource(e.target.value); e.target.value = ""; }} style={C.select}>
+            <option value="" disabled>📂 動画を選ぶ…</option>
+            <option value="file">💻 ファイルから</option>
+            {mainSrc && <option value="main">🎬 分析中の動画</option>}
+            {recBlob && <option value="rec">🎙 解説録画（直近）</option>}
+            {drillsWithVideo.length > 0 && (
+              <optgroup label="📚 ドリルのお手本">
+                {drillsWithVideo.map(d => <option key={d.id} value={`drill:${d.videoKey}`}>{d.name}</option>)}
+              </optgroup>
+            )}
+          </select>
         </div>
       </div>
       <div style={C.paneBody}>
@@ -122,6 +147,7 @@ const C = {
   paneBody: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: "#000", overflow: "hidden" },
   empty: { border: "2px dashed #30363d", borderRadius: 12, padding: "36px 44px", textAlign: "center", cursor: "pointer" },
   miniBtn: { background: "transparent", border: "1px solid #30363d", borderRadius: 5, padding: "3px 8px", color: "#8b949e", cursor: "pointer", fontSize: 10, fontFamily: "inherit", fontWeight: 600 },
+  select: { background: "#161b22", border: "1px solid #30363d", borderRadius: 5, padding: "3px 6px", color: "#c9d1d9", fontSize: 10, fontFamily: "inherit", fontWeight: 600, cursor: "pointer", maxWidth: 150 },
   controls: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", background: "#0d1117", borderTop: "1px solid #21262d", padding: "10px 14px", flexShrink: 0 },
   ctrlBtn: { background: "transparent", border: "1px solid #30363d", borderRadius: 6, padding: "5px 10px", color: "#8b949e", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
 };
