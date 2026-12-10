@@ -1,10 +1,14 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import ParentReport from "./screens/ParentReport";
+
+// /r/トークン → 保護者向け成長カルテページ（コーチ用アプリは読み込まない）
+const reportMatch = location.pathname.match(/^\/r\/([A-Za-z0-9_-]+)\/?$/);
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <App />
+    {reportMatch ? <ParentReport token={reportMatch[1]} /> : <App />}
   </StrictMode>
 );
 

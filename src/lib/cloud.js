@@ -59,7 +59,27 @@ export const cloudStore = {
   async addRecord(r) { return call("records", { method: "POST", body: JSON.stringify(r) }); },
   async patchRecord(p) { return call("records", { method: "PATCH", body: JSON.stringify(p) }); },
   async deleteRecord(id) { return call(`records?id=${encodeURIComponent(id)}`, { method: "DELETE" }); },
+  // 動画（Blob）＋診断メモ＋Claudeレビュー
+  async listVideos(studentId) { return cache(`videos_${studentId}`, await call(`videos?studentId=${encodeURIComponent(studentId)}`)); },
+  async addVideo(v) { return call("videos", { method: "POST", body: JSON.stringify(v) }); },
+  async patchVideo(p) { return call("videos", { method: "PATCH", body: JSON.stringify(p) }); },
+  async deleteVideo(id) { return call(`videos?id=${encodeURIComponent(id)}`, { method: "DELETE" }); },
+  // 課題ボード
+  async listIssues(studentId) { return cache(`issues_${studentId}`, await call(`issues?studentId=${encodeURIComponent(studentId)}`)); },
+  async saveIssue(i) { return call("issues", { method: "POST", body: JSON.stringify(i) }); },
+  async patchIssue(p) { return call("issues", { method: "PATCH", body: JSON.stringify(p) }); },
+  async deleteIssue(id) { return call(`issues?id=${encodeURIComponent(id)}`, { method: "DELETE" }); },
+  // 成長カルテページ
+  async listReports(studentId) { return cache(`reports_${studentId}`, await call(`reports?studentId=${encodeURIComponent(studentId)}`)); },
+  async publishReport(r) { return call("reports", { method: "POST", body: JSON.stringify(r) }); },
 };
+
+// 保護者向け公開ページ用（PIN不要）
+export async function fetchReportByToken(token) {
+  const res = await fetch(`/api/reports?token=${encodeURIComponent(token)}`);
+  if (!res.ok) throw new Error(res.status === 404 ? "not_found" : `HTTP ${res.status}`);
+  return res.json();
+}
 
 /* ── ローカルストア（同じインターフェース） ───────── */
 const lload = () => ({ students: load("cl_students", []), records: load("cl_records", []) });
@@ -133,6 +153,38 @@ export const localStore = {
     lsave(d);
     return { ok: true };
   },
+  // 課題ボード（ローカル版）
+  async listIssues(studentId) {
+    return load("cl_issues", []).filter(i => i.studentId === studentId)
+      .sort((a, b) => (a.status === "cleared") - (b.status === "cleared") || b.createdAt.localeCompare(a.createdAt));
+  },
+  async saveIssue(i) {
+    const all = load("cl_issues", []);
+    const id = i.id || `i${Date.now()}`;
+    const idx = all.findIndex(x => x.id === id);
+    const row = { progress: 1, status: "new", foundWeek: 0, clearedWeek: null, note: "", ...i, id, createdAt: all[idx]?.createdAt || new Date().toISOString() };
+    if (idx >= 0) all[idx] = row; else all.push(row);
+    save("cl_issues", all);
+    return { id };
+  },
+  async patchIssue(p) {
+    const all = load("cl_issues", []);
+    const idx = all.findIndex(x => x.id === p.id);
+    if (idx >= 0) all[idx] = { ...all[idx], ...p };
+    save("cl_issues", all);
+    return { ok: true };
+  },
+  async deleteIssue(id) {
+    save("cl_issues", load("cl_issues", []).filter(i => i.id !== id));
+    return { ok: true };
+  },
+  // 以下はクラウド接続（Neon＋Blob）が必要な機能
+  async listVideos() { return []; },
+  async addVideo() { throw new Error("cloud_required"); },
+  async patchVideo() { throw new Error("cloud_required"); },
+  async deleteVideo() { throw new Error("cloud_required"); },
+  async listReports() { return []; },
+  async publishReport() { throw new Error("cloud_required"); },
 };
 
 export const CATEGORY_LABELS = { batting: "打", pitching: "投", fielding: "守" };

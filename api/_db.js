@@ -32,6 +32,52 @@ export async function ensureSchema(sql) {
     created_at timestamptz NOT NULL DEFAULT now()
   )`;
   await sql`CREATE INDEX IF NOT EXISTS records_student_idx ON records(student_id, created_at DESC)`;
+  // 受信動画（Blob保管）＋コーチ診断メモ＋Claudeセカンドオピニオン
+  await sql`CREATE TABLE IF NOT EXISTS videos (
+    id            text PRIMARY KEY,
+    student_id    text NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    week          int  NOT NULL DEFAULT 0,
+    url           text NOT NULL DEFAULT '',      -- Blob動画URL
+    filename      text NOT NULL DEFAULT '',
+    category      text NOT NULL DEFAULT 'batting',
+    coach_note    text NOT NULL DEFAULT '',      -- コーチの診断メモ
+    review_status text NOT NULL DEFAULT 'none',  -- none / requested / done
+    claude_review text NOT NULL DEFAULT '',      -- Claudeの診断メモ
+    reviewed_at   timestamptz,
+    created_at    timestamptz NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS videos_student_idx ON videos(student_id, created_at DESC)`;
+  // 課題ボード（選手ごとの課題と進捗）
+  await sql`CREATE TABLE IF NOT EXISTS issues (
+    id           text PRIMARY KEY,
+    student_id   text NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    name         text NOT NULL,
+    status       text NOT NULL DEFAULT 'doing', -- new / doing / cleared
+    progress     int  NOT NULL DEFAULT 1,       -- 1〜4
+    found_week   int  NOT NULL DEFAULT 0,
+    cleared_week int,
+    note         text NOT NULL DEFAULT '',
+    created_at   timestamptz NOT NULL DEFAULT now()
+  )`;
+  // 保護者向け成長カルテページ（トークンURLで公開）
+  await sql`CREATE TABLE IF NOT EXISTS reports (
+    id              text PRIMARY KEY,
+    student_id      text NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    token           text UNIQUE NOT NULL,
+    week            int  NOT NULL DEFAULT 0,
+    report_date     date NOT NULL DEFAULT CURRENT_DATE,
+    change_title    text NOT NULL DEFAULT '',   -- 今週の変化（見出し）
+    change_body     text NOT NULL DEFAULT '',   -- 効いた練習→変化→効果の因果
+    change_kind     text NOT NULL DEFAULT 'progress', -- cleared（課題クリア）/ progress
+    before_url      text NOT NULL DEFAULT '',
+    before_label    text NOT NULL DEFAULT '',
+    after_url       text NOT NULL DEFAULT '',
+    after_label     text NOT NULL DEFAULT '',
+    rx              jsonb NOT NULL DEFAULT '{}', -- {issue,risk,drills:[{name,reps,url}],clear,filming}
+    issues_snapshot jsonb NOT NULL DEFAULT '[]', -- 発行時点の課題ボード
+    created_at      timestamptz NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS reports_student_idx ON reports(student_id, created_at DESC)`;
   schemaReady = true;
 }
 

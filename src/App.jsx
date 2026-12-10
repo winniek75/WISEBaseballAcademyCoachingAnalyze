@@ -2,17 +2,19 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import CoachAnalyzer from "./CoachAnalyzer";
 import Queue from "./screens/Queue";
 import Karte from "./screens/Karte";
+import Wizard from "./screens/Wizard";
 import { checkHealth, cloudStore, localStore, setPin, getPin, PinError } from "./lib/cloud";
 import { COLORS } from "./lib/brand";
 
 const TABS = [
+  { id: "wizard", label: "カルテ作成" },
   { id: "queue", label: "対応キュー" },
   { id: "karte", label: "選手カルテ" },
   { id: "studio", label: "分析スタジオ" },
 ];
 
 export default function App() {
-  const [tab, setTab] = useState("queue");
+  const [tab, setTab] = useState("wizard");
   const [mode, setMode] = useState("checking"); // checking | cloud | local
   const [pinNeeded, setPinNeeded] = useState(false);
   const [pinInput, setPinInput] = useState("");
@@ -142,6 +144,10 @@ export default function App() {
       )}
 
       <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        {tab === "wizard" && (
+          <Wizard store={store} mode={mode} students={students}
+            onRefresh={refresh} onError={onError} showToast={showToast} />
+        )}
         {tab === "queue" && (
           <Queue store={store} mode={mode} students={students} queue={queue} stats={stats}
             onRefresh={refresh} onStartAnalysis={startAnalysis} onError={onError} />

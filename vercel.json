@@ -1,11 +1,14 @@
 {
   "headers": [
     {
-      "source": "/(.*)",
+      "source": "/((?!r/).*)",
       "headers": [
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
         { "key": "Cross-Origin-Embedder-Policy", "value": "require-corp" }
       ]
     }
+  ],
+  "rewrites": [
+    { "source": "/r/:token", "destination": "/index.html" }
   ]
 }
