@@ -482,7 +482,7 @@ function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds, o
           onChange={e => {
             const f = e.target.files[0];
             if (f) importAll(f, ok => {
-              setImportMsg(ok ? "✅ 読み込みました。ページを再読み込みすると反映されます。" : "⚠ ファイル形式が違います");
+              setImportMsg(ok ? "✅ 読み込みました。カルテ・キュー・ドリルに反映済みです。" : "⚠ ファイル形式が違います");
             });
             e.target.value = "";
           }} />

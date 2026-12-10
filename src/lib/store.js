@@ -40,6 +40,7 @@ export function importAll(file, onDone) {
       const parsed = JSON.parse(reader.result);
       if (parsed?.app !== "wise-analyzer" || !parsed.data) throw new Error("形式が違います");
       Object.entries(parsed.data).forEach(([k, v]) => save(k, v));
+      window.dispatchEvent(new Event("wise-data-imported")); // 画面へ即時反映を通知
       onDone?.(true);
     } catch (e) {
       console.error(e);

@@ -59,6 +59,13 @@ export default function App() {
     })();
   }, []); // eslint-disable-line
 
+  // バックアップのインポート直後、再読み込みなしでカルテ・キューへ反映
+  useEffect(() => {
+    const onImported = () => { refresh(); showToast("✓ 取り込んだデータをカルテ・キューに反映しました"); };
+    window.addEventListener("wise-data-imported", onImported);
+    return () => window.removeEventListener("wise-data-imported", onImported);
+  }, [refresh]);
+
   const submitPin = async () => {
     setPin(pinInput.trim());
     setPinNeeded(false);
