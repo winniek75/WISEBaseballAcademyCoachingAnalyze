@@ -3,87 +3,11 @@ import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
 import SidePanel from "./components/SidePanel";
 import CompareView from "./components/CompareView";
-import { detectFrame, drawSkeleton } from "./lib/pose";
 import { load, save } from "./lib/store";
-import { DEFAULT_DRILLS, DEFAULT_RULES, migrateRules } from "./lib/defaults";
+import { DEFAULT_DRILLS, DEFAULT_SNIPPETS } from "./lib/defaults";
+import { TOOLS, SPEEDS, PRESET_COLORS, renderShape } from "./lib/draw";
+import { attachFpsDetector, stepByFrame } from "./lib/video";
 
-const TOOLS = {
-  POINTER: "pointer", ARROW: "arrow", LINE: "line",
-  CIRCLE: "circle", RECT: "rect", ANGLE: "angle",
-  FREEHAND: "freehand", TEXT: "text",
-};
-const SPEEDS = [
-  { label: "1/10", value: 0.1 }, { label: "1/4", value: 0.25 },
-  { label: "1/2", value: 0.5 }, { label: "3/4", value: 0.75 }, { label: "等速", value: 1 },
-];
-const PRESET_COLORS = ["#00e676", "#ff1744", "#ffea00", "#40c4ff", "#ff6d00", "#e040fb", "#ffffff"];
-
-// ── Drawing helpers ──────────────────────────────────────────────
-function drawArrow(ctx, x1, y1, x2, y2, color, lw) {
-  const head = Math.max(18, lw * 5);
-  const ang = Math.atan2(y2 - y1, x2 - x1);
-  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw;
-  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(x2, y2);
-  ctx.lineTo(x2 - head * Math.cos(ang - Math.PI / 6), y2 - head * Math.sin(ang - Math.PI / 6));
-  ctx.lineTo(x2 - head * Math.cos(ang + Math.PI / 6), y2 - head * Math.sin(ang + Math.PI / 6));
-  ctx.closePath(); ctx.fill();
-}
-
-function calcAngle(p1, v, p2) {
-  const a = Math.atan2(p1.y - v.y, p1.x - v.x);
-  const b = Math.atan2(p2.y - v.y, p2.x - v.x);
-  let d = Math.abs((b - a) * 180 / Math.PI);
-  return Math.round(d > 180 ? 360 - d : d);
-}
-
-function renderShape(ctx, shape) {
-  ctx.save();
-  ctx.strokeStyle = shape.color; ctx.lineWidth = shape.strokeWidth;
-  ctx.lineCap = "round"; ctx.lineJoin = "round";
-  switch (shape.type) {
-    case TOOLS.LINE:
-      ctx.beginPath(); ctx.moveTo(shape.x1, shape.y1); ctx.lineTo(shape.x2, shape.y2); ctx.stroke(); break;
-    case TOOLS.ARROW:
-      drawArrow(ctx, shape.x1, shape.y1, shape.x2, shape.y2, shape.color, shape.strokeWidth); break;
-    case TOOLS.CIRCLE: {
-      const cx = (shape.x1 + shape.x2) / 2, cy = (shape.y1 + shape.y2) / 2;
-      const rx = Math.abs(shape.x2 - shape.x1) / 2, ry = Math.abs(shape.y2 - shape.y1) / 2;
-      ctx.beginPath(); ctx.ellipse(cx, cy, rx || 1, ry || 1, 0, 0, Math.PI * 2); ctx.stroke(); break;
-    }
-    case TOOLS.RECT:
-      ctx.strokeRect(shape.x1, shape.y1, shape.x2 - shape.x1, shape.y2 - shape.y1); break;
-    case TOOLS.FREEHAND:
-      if (shape.points?.length > 1) {
-        ctx.beginPath(); ctx.moveTo(shape.points[0].x, shape.points[0].y);
-        shape.points.forEach(p => ctx.lineTo(p.x, p.y)); ctx.stroke();
-      } break;
-    case TOOLS.ANGLE:
-      if (shape.points?.length >= 2) {
-        ctx.beginPath(); ctx.moveTo(shape.points[0].x, shape.points[0].y);
-        shape.points.forEach(p => ctx.lineTo(p.x, p.y)); ctx.stroke();
-        if (shape.points.length === 3) {
-          const deg = calcAngle(shape.points[0], shape.points[1], shape.points[2]);
-          ctx.font = `bold ${Math.max(16, shape.strokeWidth * 5)}px 'Courier New', monospace`;
-          ctx.fillStyle = shape.color; ctx.shadowColor = "rgba(0,0,0,0.8)"; ctx.shadowBlur = 4;
-          ctx.fillText(`${deg}deg`, shape.points[1].x + 8, shape.points[1].y - 8);
-        }
-      } break;
-    case TOOLS.TEXT:
-      if (shape.text) {
-        const fs = Math.max(16, shape.strokeWidth * 6);
-        ctx.font = `bold ${fs}px 'Courier New', monospace`;
-        ctx.fillStyle = shape.color;
-        ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 5;
-        shape.text.split("\n").forEach((line, i) => ctx.fillText(line, shape.x1, shape.y1 + i * (fs + 4)));
-      } break;
-    default: break;
-  }
-  ctx.restore();
-}
-
-// ── Main Component ───────────────────────────────────────────────
 export default function CoachAnalyzer() {
   const [videoSrc, setVideoSrc] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -108,16 +32,22 @@ export default function CoachAnalyzer() {
   // View mode / new features
   const [mode, setMode] = useState("single");       // single | compare
   const [mirror, setMirror] = useState(false);      // 左右反転
-  const [poseOn, setPoseOn] = useState(false);      // 骨格オーバーレイ
-  const [poseError, setPoseError] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
 
   // 永続データ（localStorage）
   const [drills, setDrills] = useState(() => load("drills", DEFAULT_DRILLS));
-  const [rules, setRules] = useState(() => migrateRules(load("rules", DEFAULT_RULES)));
   const [history, setHistory] = useState(() => load("history", []));
+  const [snippets, setSnippets] = useState(() => load("snippets", DEFAULT_SNIPPETS));
   const [selectedDrillIds, setSelectedDrillIds] = useState([]);
   const [reportImages, setReportImages] = useState([]); // レポート用にキャプチャした注釈入りフレーム
+  const [stripOpen, setStripOpen] = useState(false);    // 連続コマ生成パネル
+  const [stripBusy, setStripBusy] = useState(false);
+  const [stripCount, setStripCount] = useState(6);
+  const [stripInterval, setStripInterval] = useState(0.15);
+  const [stripMsg, setStripMsg] = useState("");
+  const [fps, setFps] = useState(30);                   // 実フレームレート（自動検出）
+  const [zoomZ, setZoomZ] = useState(1);                // 拡大率
+  const [zoomPan, setZoomPan] = useState({ x: 0, y: 0 });
 
   // Recording
   const [recState, setRecState] = useState("idle"); // idle | recording | preview
@@ -142,8 +72,7 @@ export default function CoachAnalyzer() {
   const currentShapeRef = useRef(null);
   const ffmpegRef = useRef(null);
 
-  const poseCanvasRef = useRef(null);
-  const poseLoopRef = useRef({ running: false, busy: false, raf: 0 });
+  const panDragRef = useRef(null);
 
   useEffect(() => { annotationsRef.current = annotations; }, [annotations]);
   useEffect(() => { currentShapeRef.current = currentShape; }, [currentShape]);
@@ -151,48 +80,22 @@ export default function CoachAnalyzer() {
 
   // 永続化
   useEffect(() => { save("drills", drills); }, [drills]);
-  useEffect(() => { save("rules", rules); }, [rules]);
   useEffect(() => { save("history", history); }, [history]);
+  useEffect(() => { save("snippets", snippets); }, [snippets]);
 
-  // 骨格オーバーレイ：poseOn の間、約10fpsで姿勢推定して描画
+  // キーボード操作：Space 再生/停止、←→ 1コマ、Shift+←→ 5コマ
   useEffect(() => {
-    const state = poseLoopRef.current;
-    const pc = poseCanvasRef.current;
-    if (!poseOn || !videoSrc) {
-      state.running = false;
-      cancelAnimationFrame(state.raf);
-      if (pc) pc.getContext("2d").clearRect(0, 0, pc.width, pc.height);
-      return;
-    }
-    state.running = true;
-    setPoseError("");
-    let lastT = 0;
-    const loop = async (now) => {
-      if (!state.running) return;
-      const v = videoRef.current, c = poseCanvasRef.current;
-      if (v && c && v.readyState >= 2 && now - lastT > 100 && !state.busy) {
-        lastT = now;
-        state.busy = true;
-        try {
-          const lms = await detectFrame(v);
-          if (state.running && c) {
-            const ctx = c.getContext("2d");
-            ctx.clearRect(0, 0, c.width, c.height);
-            drawSkeleton(ctx, lms, c.width, c.height, { mirror });
-          }
-        } catch (e) {
-          console.error("[pose]", e);
-          state.running = false;
-          setPoseOn(false);
-          setPoseError("姿勢推定の読み込みに失敗しました（通信環境をご確認ください）");
-        }
-        state.busy = false;
-      }
-      state.raf = requestAnimationFrame(loop);
+    const onKey = (e) => {
+      if (mode !== "single" || !videoSrc) return;
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); stepFrames(e.shiftKey ? 5 : 1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); stepFrames(e.shiftKey ? -5 : -1); }
     };
-    state.raf = requestAnimationFrame(loop);
-    return () => { state.running = false; cancelAnimationFrame(state.raf); };
-  }, [poseOn, videoSrc, mirror]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const redraw = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
@@ -221,7 +124,15 @@ export default function CoachAnalyzer() {
   const clearAll = () => { setAnnotations([]); setAnglePoints([]); setCurrentShape(null); setTextPos(null); pushUndo([]); };
 
   const handleDown = (e) => {
-    if (tool === TOOLS.POINTER) return;
+    if (tool === TOOLS.POINTER) {
+      if (zoomZ > 1) {
+        const cx = e.touches ? e.touches[0].clientX : e.clientX;
+        const cy = e.touches ? e.touches[0].clientY : e.clientY;
+        panDragRef.current = { sx: cx, sy: cy, ox: zoomPan.x, oy: zoomPan.y };
+        e.preventDefault();
+      }
+      return;
+    }
     e.preventDefault();
     const pos = getPos(e);
     if (tool === TOOLS.TEXT) { setTextPos(pos); setTextInput(""); setTimeout(() => textInputRef.current?.focus(), 50); return; }
@@ -240,7 +151,22 @@ export default function CoachAnalyzer() {
   };
 
   const handleMove = (e) => {
-    if (tool === TOOLS.POINTER || tool === TOOLS.TEXT) return;
+    if (tool === TOOLS.POINTER || tool === TOOLS.TEXT) {
+      if (panDragRef.current && zoomZ > 1) {
+        const cx = e.touches ? e.touches[0].clientX : e.clientX;
+        const cy = e.touches ? e.touches[0].clientY : e.clientY;
+        const c = canvasRef.current;
+        const r = c ? c.getBoundingClientRect() : { width: 0, height: 0 };
+        const maxX = (r.width / zoomZ) * (zoomZ - 1) / 2;
+        const maxY = (r.height / zoomZ) * (zoomZ - 1) / 2;
+        setZoomPan({
+          x: Math.max(-maxX, Math.min(maxX, panDragRef.current.ox + (cx - panDragRef.current.sx))),
+          y: Math.max(-maxY, Math.min(maxY, panDragRef.current.oy + (cy - panDragRef.current.sy))),
+        });
+        e.preventDefault();
+      }
+      return;
+    }
     e.preventDefault();
     const pos = getPos(e);
     if (tool === TOOLS.ANGLE && anglePoints.length > 0) { setCurrentShape({ type: TOOLS.ANGLE, points: [...anglePoints, pos], color, strokeWidth }); return; }
@@ -250,6 +176,7 @@ export default function CoachAnalyzer() {
   };
 
   const handleUp = () => {
+    panDragRef.current = null;
     if (!isDrawing || tool === TOOLS.POINTER || tool === TOOLS.ANGLE || tool === TOOLS.TEXT) return;
     if (currentShape) { const next = [...annotations, currentShape]; setAnnotations(next); pushUndo(next); }
     setIsDrawing(false); setCurrentShape(null);
@@ -268,17 +195,23 @@ export default function CoachAnalyzer() {
     try { if (v.paused) { await v.play(); } else { v.pause(); } } catch (err) { console.error(err); }
   };
 
-  const stepFrame = (fwd) => {
-    const v = videoRef.current; if (!v) return;
-    v.pause();
-    v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + (fwd ? 1 / 30 : -1 / 30)));
+  const stepFrames = (n) => { stepByFrame(videoRef.current, fps, n); };
+  const stepFrame = (fwd) => stepFrames(fwd ? 1 : -1);
+
+  const ZOOM_LEVELS = [1, 1.5, 2, 3, 4];
+  const zoomTo = (z) => { setZoomZ(z); if (z <= 1) setZoomPan({ x: 0, y: 0 }); };
+  const handleWheel = (e) => {
+    if (!videoSrc) return;
+    const i = ZOOM_LEVELS.indexOf(zoomZ);
+    const idx = i < 0 ? 0 : i;
+    const next = e.deltaY < 0 ? Math.min(ZOOM_LEVELS.length - 1, idx + 1) : Math.max(0, idx - 1);
+    zoomTo(ZOOM_LEVELS[next]);
   };
 
   const handleVideoLoad = () => {
     const v = videoRef.current, c = canvasRef.current; if (!v || !c) return;
     c.width = v.videoWidth || 1280; c.height = v.videoHeight || 720;
-    const pc = poseCanvasRef.current;
-    if (pc) { pc.width = c.width; pc.height = c.height; }
+    attachFpsDetector(v, setFps);
     setVideoSize({ w: v.videoWidth, h: v.videoHeight });
     setDuration(v.duration || 0);
     v.playbackRate = speed;
@@ -318,20 +251,49 @@ export default function CoachAnalyzer() {
     setReportImages(prev => [...prev, ec.toDataURL("image/jpeg", 0.85)]);
   };
 
-  // AI分析の課題 →「動画で確認」：該当時刻へジャンプし、部位に丸＋ラベルを自動描画
-  const showMarkerOnVideo = (marker, label) => {
-    const v = videoRef.current, c = canvasRef.current;
-    if (!v || !c || !marker) return;
-    setMode("single");
+  // 連続コマ写真：現在位置から一定間隔でNコマを横並び1枚に合成（雑誌のスイング連続写真風）
+  const generateStrip = async () => {
+    const v = videoRef.current; if (!v || !v.duration || stripBusy) return;
+    setStripBusy(true); setStripMsg("");
+    const t0 = v.currentTime, wasPaused = v.paused;
     v.pause();
-    v.currentTime = marker.t;
-    const px = marker.x * c.width, py = marker.y * c.height;
-    const r = Math.max(30, c.width * 0.055);
-    const circle = { type: TOOLS.CIRCLE, x1: px - r, y1: py - r, x2: px + r, y2: py + r, color: "#ffea00", strokeWidth: 5 };
-    const text = { type: TOOLS.TEXT, x1: Math.max(8, px - r), y1: Math.max(30, py - r - 16), text: `▼ ${label}`, color: "#ffea00", strokeWidth: 4 };
-    const next = [...annotationsRef.current, circle, text];
-    setAnnotations(next); pushUndo(next);
+    const seekTo = (t) => new Promise(res => {
+      const on = () => { v.removeEventListener("seeked", on); res(); };
+      v.addEventListener("seeked", on);
+      v.currentTime = Math.min(v.duration - 0.01, Math.max(0, t));
+    });
+    try {
+      const cellH = 480;
+      const cellW = Math.round(v.videoWidth * (cellH / v.videoHeight));
+      const gap = 4, labelH = 34;
+      const c = document.createElement("canvas");
+      c.width = stripCount * cellW + (stripCount - 1) * gap;
+      c.height = cellH + labelH;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, c.width, c.height);
+      for (let i = 0; i < stripCount; i++) {
+        const t = t0 + i * stripInterval;
+        if (t > v.duration) break;
+        await seekTo(t);
+        const x = i * (cellW + gap);
+        ctx.drawImage(v, x, 0, cellW, cellH);
+        ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(x, cellH, cellW, labelH);
+        ctx.fillStyle = "#ffea00"; ctx.font = "bold 20px monospace";
+        ctx.fillText(`${i + 1}  (+${(i * stripInterval).toFixed(2)}s)`, x + 10, cellH + 24);
+      }
+      setReportImages(prev => [...prev, c.toDataURL("image/jpeg", 0.85)]);
+      setStripMsg("✅ 連続コマをレポートに追加しました");
+      setTimeout(() => setStripMsg(""), 4000);
+      setStripOpen(false);
+    } catch (e) {
+      console.error(e);
+      setStripMsg("⚠ 連続コマの生成に失敗しました");
+    }
+    await seekTo(t0);
+    if (!wasPaused) { try { await v.play(); } catch { /* noop */ } }
+    setStripBusy(false);
   };
+
 
   // ── Recording ──
   const startRecording = async () => {
@@ -441,6 +403,7 @@ export default function CoachAnalyzer() {
     setAnglePoints([]); setCurrentShape(null); setTextPos(null);
     setIsPlaying(false); setProgress(0); setCurrentTime(0); setDuration(0);
     setRecState("idle"); setRecBlob(null); setConvState("idle");
+    setFps(30); setZoomZ(1); setZoomPan({ x: 0, y: 0 });
     setMode("single");
   };
 
@@ -473,7 +436,7 @@ export default function CoachAnalyzer() {
   ];
 
   const isConverting = convState === "loading" || convState === "converting";
-  const cursor = tool === TOOLS.POINTER ? "default" : tool === TOOLS.TEXT ? "text" : "crosshair";
+  const cursor = tool === TOOLS.POINTER ? (zoomZ > 1 ? "grab" : "default") : tool === TOOLS.TEXT ? "text" : "crosshair";
 
   return (
     <div style={S.root}>
@@ -497,17 +460,13 @@ export default function CoachAnalyzer() {
         <div style={{ flex: 1 }} />
         <button onClick={() => setPanelOpen(o => !o)}
           style={{ ...S.btn, borderColor: panelOpen ? "#40c4ff" : "#30363d", color: panelOpen ? "#40c4ff" : "#8b949e", background: panelOpen ? "rgba(64,196,255,0.08)" : "transparent", marginRight: 8 }}>
-          🤖 AI分析・ドリル
+          ✍ 返信・ドリル
         </button>
         {mode === "single" && videoSrc && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginRight: 8 }}>
             <button onClick={() => setMirror(m => !m)} title="左右反転（左打者/右打者の比較に）"
               style={{ ...S.btn, borderColor: mirror ? "#00e676" : "#30363d", color: mirror ? "#00e676" : "#8b949e" }}>
               ⇋ 反転
-            </button>
-            <button onClick={() => setPoseOn(p => !p)} title="骨格を自動検出して重ねて表示"
-              style={{ ...S.btn, borderColor: poseOn ? "#ffea00" : "#30363d", color: poseOn ? "#ffea00" : "#8b949e", background: poseOn ? "rgba(255,234,0,0.08)" : "transparent" }}>
-              🦴 骨格
             </button>
             <div style={S.divider} />
           </div>
@@ -555,6 +514,10 @@ export default function CoachAnalyzer() {
               style={{ ...S.btn, borderColor: "#40c4ff", color: "#40c4ff" }}>
               📎 レポートへ{reportImages.length > 0 ? `（${reportImages.length}）` : ""}
             </button>
+            <button onClick={() => setStripOpen(o => !o)} title="現在位置から連続コマ写真を生成してレポートに添付"
+              style={{ ...S.btn, borderColor: stripOpen ? "#ffea00" : "#30363d", color: stripOpen ? "#ffea00" : "#8b949e" }}>
+              🎞 連続コマ
+            </button>
             <button onClick={() => fileInputRef.current?.click()} style={S.btn}>📂 別動画</button>
           </div>
         )}
@@ -595,7 +558,8 @@ export default function CoachAnalyzer() {
         {/* Main */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           {mode === "compare" ? (
-            <CompareView drills={drills} mainSrc={videoSrc} recBlob={recBlob} />
+            <CompareView drills={drills} mainSrc={videoSrc} recBlob={recBlob}
+              onAddReportImage={(img) => setReportImages(prev => [...prev, img])} reportCount={reportImages.length} />
           ) : !videoSrc ? (
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}
               onDrop={handleDrop} onDragOver={e => { e.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)}>
@@ -618,17 +582,14 @@ export default function CoachAnalyzer() {
             </div>
           ) : (
             <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-              <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: "#000", overflow: "hidden" }}>
-                <div style={{ position: "relative", display: "inline-block", maxWidth: "100%", maxHeight: "calc(100vh - 170px)" }}>
+              <div onWheel={handleWheel} style={{ flex: 1, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", background: "#000", overflow: "hidden" }}>
+                <div style={{ position: "relative", display: "inline-block", maxWidth: "100%", maxHeight: "calc(100vh - 170px)", transform: zoomZ > 1 ? `translate(${zoomPan.x}px, ${zoomPan.y}px) scale(${zoomZ})` : "none" }}>
                   <video
                     ref={videoRef} src={videoSrc}
                     style={{ display: "block", maxWidth: "100%", maxHeight: "calc(100vh - 170px)", objectFit: "contain", transform: mirror ? "scaleX(-1)" : "none" }}
                     onLoadedMetadata={handleVideoLoad} onTimeUpdate={handleTimeUpdate}
                     onEnded={() => setIsPlaying(false)} onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)}
                     playsInline preload="auto"
-                  />
-                  <canvas ref={poseCanvasRef}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", pointerEvents: "none", display: poseOn ? "block" : "none" }}
                   />
                   <canvas ref={canvasRef}
                     style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", cursor }}
@@ -687,6 +648,17 @@ export default function CoachAnalyzer() {
                       {s.label}
                     </button>
                   ))}
+                  <div style={S.divider} />
+                  <span style={{ fontSize: 11, color: "#6e7681" }}>拡大</span>
+                  {[1, 2, 4].map(z => (
+                    <button key={z} onClick={() => zoomTo(z)}
+                      style={{ ...S.ctrlBtn, minWidth: 40, borderColor: zoomZ === z ? "#ffea00" : "#30363d", color: zoomZ === z ? "#ffea00" : "#8b949e", background: zoomZ === z ? "rgba(255,234,0,0.08)" : "transparent" }}>
+                      ×{z}
+                    </button>
+                  ))}
+                  {zoomZ > 1 && (
+                    <span style={{ fontSize: 10, color: "#6e7681" }}>選択ツールでドラッグ移動／ホイールで拡大縮小</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -698,15 +670,39 @@ export default function CoachAnalyzer() {
             videoRef={videoRef} hasVideo={!!videoSrc && mode === "single"}
             drills={drills} setDrills={setDrills}
             selectedDrillIds={selectedDrillIds} setSelectedDrillIds={setSelectedDrillIds}
-            rules={rules} setRules={setRules}
             history={history} setHistory={setHistory}
+            snippets={snippets} setSnippets={setSnippets}
             onClose={() => setPanelOpen(false)}
             onLoadToAnalyzer={loadVideoUrl}
-            onShowMarker={showMarkerOnVideo}
             reportImages={reportImages} setReportImages={setReportImages}
           />
         )}
       </div>
+
+      {stripOpen && mode === "single" && videoSrc && (
+        <div style={{ position: "fixed", top: 64, right: 16, zIndex: 50, background: "#161b22", border: "1px solid #ffea00", borderRadius: 10, padding: 14, width: 260, boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "#ffea00", marginBottom: 8 }}>🎞 連続コマ写真（現在位置から）</div>
+          <div style={{ fontSize: 11, color: "#8b949e", marginBottom: 4 }}>コマ数</div>
+          <div style={{ display: "flex", gap: 5, marginBottom: 8 }}>
+            {[4, 6, 8].map(n => (
+              <button key={n} onClick={() => setStripCount(n)}
+                style={{ flex: 1, background: stripCount === n ? "rgba(255,234,0,0.15)" : "transparent", border: `1px solid ${stripCount === n ? "#ffea00" : "#30363d"}`, borderRadius: 6, color: stripCount === n ? "#ffea00" : "#8b949e", padding: "5px 0", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>{n}</button>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, color: "#8b949e", marginBottom: 4 }}>間隔（秒）</div>
+          <div style={{ display: "flex", gap: 5, marginBottom: 10 }}>
+            {[0.1, 0.15, 0.2, 0.3].map(s => (
+              <button key={s} onClick={() => setStripInterval(s)}
+                style={{ flex: 1, background: stripInterval === s ? "rgba(255,234,0,0.15)" : "transparent", border: `1px solid ${stripInterval === s ? "#ffea00" : "#30363d"}`, borderRadius: 6, color: stripInterval === s ? "#ffea00" : "#8b949e", padding: "5px 0", cursor: "pointer", fontSize: 11, fontWeight: 700 }}>{s}</button>
+            ))}
+          </div>
+          <button onClick={generateStrip} disabled={stripBusy}
+            style={{ width: "100%", background: "linear-gradient(135deg,#ffea00,#ffc107)", border: "none", borderRadius: 6, padding: "8px 0", color: "#000", fontWeight: 700, cursor: "pointer", fontSize: 12, opacity: stripBusy ? 0.6 : 1 }}>
+            {stripBusy ? "生成中..." : "生成してレポートに追加"}
+          </button>
+          <div style={{ fontSize: 10, color: "#6e7681", marginTop: 6, lineHeight: 1.6 }}>💡 スイング開始の直前にシークしてから生成すると連続写真がきれいに揃います</div>
+        </div>
+      )}
 
       <input ref={fileInputRef} type="file" accept="video/*" style={{ display: "none" }} onChange={handleFile} />
 
@@ -716,9 +712,10 @@ export default function CoachAnalyzer() {
           <span>速度: {speed}x</span>
           <span>ツール: {toolDefs.find(t => t.id === tool)?.label}</span>
           <span>描画: {annotations.length}</span>
+          <span>{fps}fps</span>
+          {zoomZ > 1 && <span style={{ color: "#ffea00" }}>🔍 ×{zoomZ}</span>}
           {mirror && <span style={{ color: "#00e676" }}>⇋ 反転中</span>}
-          {poseOn && <span style={{ color: "#ffea00" }}>🦴 骨格ON</span>}
-          {poseError && <span style={{ color: "#ff8a65" }}>⚠ {poseError}</span>}
+          {stripMsg && <span style={{ color: "#ffea00" }}>{stripMsg}</span>}
           {isConverting && <span style={{ color: "#40c4ff" }}>{convMessage}</span>}
         </div>
       )}

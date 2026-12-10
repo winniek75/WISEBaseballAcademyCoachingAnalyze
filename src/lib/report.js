@@ -3,6 +3,85 @@
 
 const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// ── LINE用画像出力：文面＋画像を縦長1枚のPNGに合成（保護者がPDFより開きやすい） ──
+function wrapText(ctx, text, maxWidth) {
+  const lines = [];
+  for (const raw of String(text || "").split("\n")) {
+    if (raw === "") { lines.push(""); continue; }
+    let cur = "";
+    for (const ch of raw) {
+      if (ctx.measureText(cur + ch).width > maxWidth && cur) { lines.push(cur); cur = ch; }
+      else cur += ch;
+    }
+    lines.push(cur);
+  }
+  return lines;
+}
+
+const loadImage = (src) => new Promise((res, rej) => {
+  const img = new Image();
+  img.onload = () => res(img); img.onerror = rej; img.src = src;
+});
+
+export async function downloadLineImage({ studentName, categoryLabel, draft, images }) {
+  const W = 1080, PAD = 64, BODY = 34, LH = 56;
+  const imgs = [];
+  for (const src of images || []) {
+    try { imgs.push(await loadImage(src)); } catch { /* 読めない画像はスキップ */ }
+  }
+
+  const measure = document.createElement("canvas").getContext("2d");
+  measure.font = `${BODY}px "Hiragino Sans","Noto Sans JP",sans-serif`;
+  const bodyLines = wrapText(measure, draft, W - PAD * 2);
+
+  const headH = 210;
+  const textH = bodyLines.length * LH + 40;
+  const imgHs = imgs.map(im => Math.round((W - PAD * 2) * im.height / im.width));
+  const imgsH = imgHs.reduce((a, b) => a + b + 24, 0);
+  const footH = 90;
+  const H = headH + textH + imgsH + footH;
+
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = "#0066cc"; ctx.fillRect(0, 0, W, 10);
+  ctx.fillStyle = "#0066cc";
+  ctx.font = `bold 26px "Hiragino Sans","Noto Sans JP",sans-serif`;
+  ctx.fillText("⚾ WISE BASEBALL ACADEMY", PAD, 70);
+  ctx.fillStyle = "#222222";
+  ctx.font = `bold 46px "Hiragino Sans","Noto Sans JP",sans-serif`;
+  ctx.fillText(studentName ? `${studentName} さん` : "フィードバック", PAD, 135);
+  ctx.font = `bold 26px "Hiragino Sans","Noto Sans JP",sans-serif`;
+  const dateStr = new Date().toLocaleDateString("ja-JP");
+  ctx.fillStyle = "#888888";
+  ctx.fillText(`${categoryLabel || ""}　${dateStr}`, PAD, 180);
+
+  ctx.fillStyle = "#222222";
+  ctx.font = `${BODY}px "Hiragino Sans","Noto Sans JP",sans-serif`;
+  let y = headH + 20;
+  for (const line of bodyLines) { ctx.fillText(line, PAD, y); y += LH; }
+  y += 20;
+
+  for (let i = 0; i < imgs.length; i++) {
+    ctx.drawImage(imgs[i], PAD, y, W - PAD * 2, imgHs[i]);
+    ctx.strokeStyle = "#dddddd"; ctx.lineWidth = 2;
+    ctx.strokeRect(PAD, y, W - PAD * 2, imgHs[i]);
+    y += imgHs[i] + 24;
+  }
+
+  ctx.fillStyle = "#999999";
+  ctx.font = `22px "Hiragino Sans","Noto Sans JP",sans-serif`;
+  ctx.textAlign = "center";
+  ctx.fillText("WISE Baseball Academy — Coaching Analyzer", W / 2, H - 40);
+
+  const a = document.createElement("a");
+  a.download = `wise-feedback-${(studentName || "report").replace(/\s/g, "")}-${Date.now()}.png`;
+  a.href = c.toDataURL("image/png");
+  a.click();
+}
+
 export function openReportWindow({ studentName, categoryLabel, draft, images }) {
   const w = window.open("", "_blank");
   if (!w) {
