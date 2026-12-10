@@ -8,12 +8,12 @@ import { DEFAULT_DRILLS, DEFAULT_SNIPPETS } from "./lib/defaults";
 import { TOOLS, SPEEDS, PRESET_COLORS, renderShape } from "./lib/draw";
 import { attachFpsDetector, stepByFrame } from "./lib/video";
 
-export default function CoachAnalyzer() {
+export default function CoachAnalyzer({ embedded = false, visible = true, activeStudentName = "", activeCategory = "", onReplySaved } = {}) {
   const [videoSrc, setVideoSrc] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [tool, setTool] = useState(TOOLS.ARROW);
-  const [color, setColor] = useState("#00e676");
+  const [color, setColor] = useState("#ffc107");
   const [strokeWidth, setStrokeWidth] = useState(3);
   const [annotations, setAnnotations] = useState([]);
   const [undoStack, setUndoStack] = useState([[]]);
@@ -86,7 +86,7 @@ export default function CoachAnalyzer() {
   // キーボード操作：Space 再生/停止、←→ 1コマ、Shift+←→ 5コマ
   useEffect(() => {
     const onKey = (e) => {
-      if (mode !== "single" || !videoSrc) return;
+      if (!visible || mode !== "single" || !videoSrc) return;
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.code === "Space") { e.preventDefault(); togglePlay(); }
@@ -278,7 +278,7 @@ export default function CoachAnalyzer() {
         const x = i * (cellW + gap);
         ctx.drawImage(v, x, 0, cellW, cellH);
         ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(x, cellH, cellW, labelH);
-        ctx.fillStyle = "#ffea00"; ctx.font = "bold 20px monospace";
+        ctx.fillStyle = "#ffc107"; ctx.font = "bold 20px monospace";
         ctx.fillText(`${i + 1}  (+${(i * stripInterval).toFixed(2)}s)`, x + 10, cellH + 24);
       }
       setReportImages(prev => [...prev, c.toDataURL("image/jpeg", 0.85)]);
@@ -439,33 +439,35 @@ export default function CoachAnalyzer() {
   const cursor = tool === TOOLS.POINTER ? (zoomZ > 1 ? "grab" : "default") : tool === TOOLS.TEXT ? "text" : "crosshair";
 
   return (
-    <div style={S.root}>
+    <div style={{ ...S.root, ...(embedded ? { height: "100%", flex: 1, minHeight: 0 } : {}) }}>
       {/* Header */}
       <div style={S.header}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={S.logo}>⚾</div>
-          <div>
-            <div style={S.logoTitle}>WISE BASEBALL ACADEMY</div>
-            <div style={S.logoSub}>COACHING ANALYZER</div>
+        {!embedded && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={S.logo}>⚾</div>
+            <div>
+              <div style={S.logoTitle}>WISE BASEBALL ACADEMY</div>
+              <div style={S.logoSub}>COACHING ANALYZER</div>
+            </div>
           </div>
-        </div>
+        )}
         <div style={{ display: "flex", gap: 4, marginLeft: 14 }}>
           {[{ id: "single", label: "🎬 分析" }, { id: "compare", label: "🆚 比較" }].map(m => (
             <button key={m.id} onClick={() => setMode(m.id)}
-              style={{ ...S.btn, padding: "5px 12px", borderColor: mode === m.id ? "#00e676" : "#30363d", color: mode === m.id ? "#00e676" : "#8b949e", background: mode === m.id ? "rgba(0,230,118,0.1)" : "transparent" }}>
+              style={{ ...S.btn, padding: "5px 12px", borderColor: mode === m.id ? "#ffc107" : "#14406b", color: mode === m.id ? "#ffc107" : "#8fa6c4", background: mode === m.id ? "rgba(255,193,7,0.1)" : "transparent" }}>
               {m.label}
             </button>
           ))}
         </div>
         <div style={{ flex: 1 }} />
         <button onClick={() => setPanelOpen(o => !o)}
-          style={{ ...S.btn, borderColor: panelOpen ? "#40c4ff" : "#30363d", color: panelOpen ? "#40c4ff" : "#8b949e", background: panelOpen ? "rgba(64,196,255,0.08)" : "transparent", marginRight: 8 }}>
+          style={{ ...S.btn, borderColor: panelOpen ? "#40c4ff" : "#14406b", color: panelOpen ? "#40c4ff" : "#8fa6c4", background: panelOpen ? "rgba(64,196,255,0.08)" : "transparent", marginRight: 8 }}>
           ✍ 返信・ドリル
         </button>
         {mode === "single" && videoSrc && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginRight: 8 }}>
             <button onClick={() => setMirror(m => !m)} title="左右反転（左打者/右打者の比較に）"
-              style={{ ...S.btn, borderColor: mirror ? "#00e676" : "#30363d", color: mirror ? "#00e676" : "#8b949e" }}>
+              style={{ ...S.btn, borderColor: mirror ? "#ffc107" : "#14406b", color: mirror ? "#ffc107" : "#8fa6c4" }}>
               ⇋ 反転
             </button>
             <div style={S.divider} />
@@ -494,18 +496,18 @@ export default function CoachAnalyzer() {
                 )}
                 {isConverting && (
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <div style={{ width: 100, height: 6, background: "#21262d", borderRadius: 3, overflow: "hidden" }}>
+                    <div style={{ width: 100, height: 6, background: "#0e3157", borderRadius: 3, overflow: "hidden" }}>
                       <div style={{ width: `${convProgress}%`, height: "100%", background: "linear-gradient(90deg,#40c4ff,#0091ea)", transition: "width 0.3s", borderRadius: 3 }} />
                     </div>
                     <span style={{ fontSize: 11, color: "#40c4ff" }}>{convMessage}</span>
                   </div>
                 )}
-                {convState === "done" && <span style={{ fontSize: 11, color: "#00e676", fontWeight: 700 }}>✅ {convMessage}</span>}
+                {convState === "done" && <span style={{ fontSize: 11, color: "#ffc107", fontWeight: 700 }}>✅ {convMessage}</span>}
                 {convState === "error" && <span style={{ fontSize: 11, color: "#ff4444" }}>❌ {convMessage}</span>}
                 <button onClick={downloadWebm} style={{ ...S.btn, fontSize: 11 }}>⬇ WebMで保存</button>
                 <button onClick={() => setMode("compare")} title="元動画と解説録画を並べて確認"
-                  style={{ ...S.btn, fontSize: 11, borderColor: "#ffea00", color: "#ffea00" }}>🆚 元動画と比較</button>
-                <button onClick={discardRecording} style={{ ...S.btn, color: "#6e7681" }}>✕ 破棄</button>
+                  style={{ ...S.btn, fontSize: 11, borderColor: "#ffc107", color: "#ffc107" }}>🆚 元動画と比較</button>
+                <button onClick={discardRecording} style={{ ...S.btn, color: "#5c7495" }}>✕ 破棄</button>
               </div>
             )}
             <div style={S.divider} />
@@ -515,7 +517,7 @@ export default function CoachAnalyzer() {
               📎 レポートへ{reportImages.length > 0 ? `（${reportImages.length}）` : ""}
             </button>
             <button onClick={() => setStripOpen(o => !o)} title="現在位置から連続コマ写真を生成してレポートに添付"
-              style={{ ...S.btn, borderColor: stripOpen ? "#ffea00" : "#30363d", color: stripOpen ? "#ffea00" : "#8b949e" }}>
+              style={{ ...S.btn, borderColor: stripOpen ? "#ffc107" : "#14406b", color: stripOpen ? "#ffc107" : "#8fa6c4" }}>
               🎞 連続コマ
             </button>
             <button onClick={() => fileInputRef.current?.click()} style={S.btn}>📂 別動画</button>
@@ -542,15 +544,15 @@ export default function CoachAnalyzer() {
             <div style={S.sep} />
             {[2, 4, 7].map(w => (
               <button key={w} onClick={() => setStrokeWidth(w)}
-                style={{ ...S.widthBtn, borderColor: strokeWidth === w ? "#00e676" : "#21262d" }}>
-                <div style={{ width: 20, height: w, borderRadius: w, background: strokeWidth === w ? "#00e676" : "#6e7681" }} />
+                style={{ ...S.widthBtn, borderColor: strokeWidth === w ? "#ffc107" : "#0e3157" }}>
+                <div style={{ width: 20, height: w, borderRadius: w, background: strokeWidth === w ? "#ffc107" : "#5c7495" }} />
               </button>
             ))}
             <div style={S.sep} />
             <button title="元に戻す" onClick={undo} disabled={undoIndex === 0}
-              style={{ ...S.toolBtn, color: undoIndex === 0 ? "#3d444d" : "#8b949e" }}>↩</button>
+              style={{ ...S.toolBtn, color: undoIndex === 0 ? "#3d444d" : "#8fa6c4" }}>↩</button>
             <button title="やり直す" onClick={redo} disabled={undoIndex === undoStack.length - 1}
-              style={{ ...S.toolBtn, color: undoIndex === undoStack.length - 1 ? "#3d444d" : "#8b949e" }}>↪</button>
+              style={{ ...S.toolBtn, color: undoIndex === undoStack.length - 1 ? "#3d444d" : "#8fa6c4" }}>↪</button>
             <button title="全削除" onClick={clearAll} style={{ ...S.toolBtn, color: "#ff4444" }}>🗑</button>
           </div>
         )}
@@ -564,16 +566,16 @@ export default function CoachAnalyzer() {
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}
               onDrop={handleDrop} onDragOver={e => { e.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)}>
               <div onClick={() => fileInputRef.current?.click()}
-                style={{ ...S.dropzone, borderColor: isDragging ? "#00e676" : "#30363d", background: isDragging ? "rgba(0,230,118,0.05)" : "transparent" }}>
+                style={{ ...S.dropzone, borderColor: isDragging ? "#ffc107" : "#14406b", background: isDragging ? "rgba(255,193,7,0.05)" : "transparent" }}>
                 <div style={{ fontSize: 52, marginBottom: 14 }}>🎬</div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: isDragging ? "#00e676" : "#c9d1d9", marginBottom: 8 }}>動画をドロップ</div>
-                <div style={{ fontSize: 12, color: "#6e7681", marginBottom: 14 }}>またはクリックしてファイル選択</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: isDragging ? "#ffc107" : "#d7e2f2", marginBottom: 8 }}>動画をドロップ</div>
+                <div style={{ fontSize: 12, color: "#5c7495", marginBottom: 14 }}>またはクリックしてファイル選択</div>
                 <div style={{ display: "flex", gap: 6, justifyContent: "center", marginBottom: 20 }}>
                   {["MP4", "MOV", "AVI", "M4V"].map(f => <span key={f} style={S.badge}>{f}</span>)}
                 </div>
                 <div style={{ padding: "12px 18px", background: "rgba(64,196,255,0.07)", borderRadius: 8, borderLeft: "3px solid #40c4ff", textAlign: "left", maxWidth: 300 }}>
                   <div style={{ fontSize: 11, color: "#40c4ff", fontWeight: 700, marginBottom: 5 }}>📱 iPhone対応MP4出力</div>
-                  <div style={{ fontSize: 11, color: "#8b949e", lineHeight: 1.7 }}>
+                  <div style={{ fontSize: 11, color: "#8fa6c4", lineHeight: 1.7 }}>
                     解説録画後にブラウザ内でMP4変換。<br />
                     iPhoneのLINEで再生できる形式で保存。
                   </div>
@@ -629,35 +631,35 @@ export default function CoachAnalyzer() {
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
                   <span style={S.timeLabel}>{fmtTime(currentTime)}</span>
                   <div onClick={seek} style={S.seekBar}>
-                    <div style={{ width: `${progress}%`, height: "100%", background: "linear-gradient(90deg,#00e676,#00b248)", borderRadius: 3 }} />
+                    <div style={{ width: `${progress}%`, height: "100%", background: "linear-gradient(90deg,#ffc107,#e0a800)", borderRadius: 3 }} />
                   </div>
                   <span style={S.timeLabel}>{fmtTime(duration)}</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <button onClick={() => stepFrame(false)} style={S.ctrlBtn}>⏮ -1f</button>
                   <button onClick={togglePlay}
-                    style={{ ...S.ctrlBtn, minWidth: 80, fontWeight: 700, borderColor: isPlaying ? "#ff4444" : "#00e676", color: isPlaying ? "#ff4444" : "#00e676", background: isPlaying ? "rgba(255,68,68,0.1)" : "rgba(0,230,118,0.1)" }}>
+                    style={{ ...S.ctrlBtn, minWidth: 80, fontWeight: 700, borderColor: isPlaying ? "#ff4444" : "#ffc107", color: isPlaying ? "#ff4444" : "#ffc107", background: isPlaying ? "rgba(255,68,68,0.1)" : "rgba(255,193,7,0.1)" }}>
                     {isPlaying ? "⏸ 停止" : "▶ 再生"}
                   </button>
                   <button onClick={() => stepFrame(true)} style={S.ctrlBtn}>+1f ⏭</button>
                   <div style={S.divider} />
-                  <span style={{ fontSize: 11, color: "#6e7681" }}>速度</span>
+                  <span style={{ fontSize: 11, color: "#5c7495" }}>速度</span>
                   {SPEEDS.map(s => (
                     <button key={s.value} onClick={() => setSpeed(s.value)}
-                      style={{ ...S.ctrlBtn, minWidth: 44, borderColor: speed === s.value ? "#00e676" : "#30363d", color: speed === s.value ? "#00e676" : "#8b949e", background: speed === s.value ? "rgba(0,230,118,0.1)" : "transparent" }}>
+                      style={{ ...S.ctrlBtn, minWidth: 44, borderColor: speed === s.value ? "#ffc107" : "#14406b", color: speed === s.value ? "#ffc107" : "#8fa6c4", background: speed === s.value ? "rgba(255,193,7,0.1)" : "transparent" }}>
                       {s.label}
                     </button>
                   ))}
                   <div style={S.divider} />
-                  <span style={{ fontSize: 11, color: "#6e7681" }}>拡大</span>
+                  <span style={{ fontSize: 11, color: "#5c7495" }}>拡大</span>
                   {[1, 2, 4].map(z => (
                     <button key={z} onClick={() => zoomTo(z)}
-                      style={{ ...S.ctrlBtn, minWidth: 40, borderColor: zoomZ === z ? "#ffea00" : "#30363d", color: zoomZ === z ? "#ffea00" : "#8b949e", background: zoomZ === z ? "rgba(255,234,0,0.08)" : "transparent" }}>
+                      style={{ ...S.ctrlBtn, minWidth: 40, borderColor: zoomZ === z ? "#ffc107" : "#14406b", color: zoomZ === z ? "#ffc107" : "#8fa6c4", background: zoomZ === z ? "rgba(255,193,7,0.08)" : "transparent" }}>
                       ×{z}
                     </button>
                   ))}
                   {zoomZ > 1 && (
-                    <span style={{ fontSize: 10, color: "#6e7681" }}>選択ツールでドラッグ移動／ホイールで拡大縮小</span>
+                    <span style={{ fontSize: 10, color: "#5c7495" }}>選択ツールでドラッグ移動／ホイールで拡大縮小</span>
                   )}
                 </div>
               </div>
@@ -674,33 +676,36 @@ export default function CoachAnalyzer() {
             snippets={snippets} setSnippets={setSnippets}
             onClose={() => setPanelOpen(false)}
             onLoadToAnalyzer={loadVideoUrl}
+            initialStudentName={activeStudentName}
+            initialCategory={activeCategory}
+            onReplySaved={onReplySaved}
             reportImages={reportImages} setReportImages={setReportImages}
           />
         )}
       </div>
 
       {stripOpen && mode === "single" && videoSrc && (
-        <div style={{ position: "fixed", top: 64, right: 16, zIndex: 50, background: "#161b22", border: "1px solid #ffea00", borderRadius: 10, padding: 14, width: 260, boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: "#ffea00", marginBottom: 8 }}>🎞 連続コマ写真（現在位置から）</div>
-          <div style={{ fontSize: 11, color: "#8b949e", marginBottom: 4 }}>コマ数</div>
+        <div style={{ position: "fixed", top: 64, right: 16, zIndex: 50, background: "#0a2440", border: "1px solid #ffc107", borderRadius: 10, padding: 14, width: 260, boxShadow: "0 8px 30px rgba(0,0,0,0.5)" }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "#ffc107", marginBottom: 8 }}>🎞 連続コマ写真（現在位置から）</div>
+          <div style={{ fontSize: 11, color: "#8fa6c4", marginBottom: 4 }}>コマ数</div>
           <div style={{ display: "flex", gap: 5, marginBottom: 8 }}>
             {[4, 6, 8].map(n => (
               <button key={n} onClick={() => setStripCount(n)}
-                style={{ flex: 1, background: stripCount === n ? "rgba(255,234,0,0.15)" : "transparent", border: `1px solid ${stripCount === n ? "#ffea00" : "#30363d"}`, borderRadius: 6, color: stripCount === n ? "#ffea00" : "#8b949e", padding: "5px 0", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>{n}</button>
+                style={{ flex: 1, background: stripCount === n ? "rgba(255,193,7,0.15)" : "transparent", border: `1px solid ${stripCount === n ? "#ffc107" : "#14406b"}`, borderRadius: 6, color: stripCount === n ? "#ffc107" : "#8fa6c4", padding: "5px 0", cursor: "pointer", fontSize: 12, fontWeight: 700 }}>{n}</button>
             ))}
           </div>
-          <div style={{ fontSize: 11, color: "#8b949e", marginBottom: 4 }}>間隔（秒）</div>
+          <div style={{ fontSize: 11, color: "#8fa6c4", marginBottom: 4 }}>間隔（秒）</div>
           <div style={{ display: "flex", gap: 5, marginBottom: 10 }}>
             {[0.1, 0.15, 0.2, 0.3].map(s => (
               <button key={s} onClick={() => setStripInterval(s)}
-                style={{ flex: 1, background: stripInterval === s ? "rgba(255,234,0,0.15)" : "transparent", border: `1px solid ${stripInterval === s ? "#ffea00" : "#30363d"}`, borderRadius: 6, color: stripInterval === s ? "#ffea00" : "#8b949e", padding: "5px 0", cursor: "pointer", fontSize: 11, fontWeight: 700 }}>{s}</button>
+                style={{ flex: 1, background: stripInterval === s ? "rgba(255,193,7,0.15)" : "transparent", border: `1px solid ${stripInterval === s ? "#ffc107" : "#14406b"}`, borderRadius: 6, color: stripInterval === s ? "#ffc107" : "#8fa6c4", padding: "5px 0", cursor: "pointer", fontSize: 11, fontWeight: 700 }}>{s}</button>
             ))}
           </div>
           <button onClick={generateStrip} disabled={stripBusy}
-            style={{ width: "100%", background: "linear-gradient(135deg,#ffea00,#ffc107)", border: "none", borderRadius: 6, padding: "8px 0", color: "#000", fontWeight: 700, cursor: "pointer", fontSize: 12, opacity: stripBusy ? 0.6 : 1 }}>
+            style={{ width: "100%", background: "linear-gradient(135deg,#ffc107,#e0a800)", border: "none", borderRadius: 6, padding: "8px 0", color: "#000", fontWeight: 700, cursor: "pointer", fontSize: 12, opacity: stripBusy ? 0.6 : 1 }}>
             {stripBusy ? "生成中..." : "生成してレポートに追加"}
           </button>
-          <div style={{ fontSize: 10, color: "#6e7681", marginTop: 6, lineHeight: 1.6 }}>💡 スイング開始の直前にシークしてから生成すると連続写真がきれいに揃います</div>
+          <div style={{ fontSize: 10, color: "#5c7495", marginTop: 6, lineHeight: 1.6 }}>💡 スイング開始の直前にシークしてから生成すると連続写真がきれいに揃います</div>
         </div>
       )}
 
@@ -713,9 +718,9 @@ export default function CoachAnalyzer() {
           <span>ツール: {toolDefs.find(t => t.id === tool)?.label}</span>
           <span>描画: {annotations.length}</span>
           <span>{fps}fps</span>
-          {zoomZ > 1 && <span style={{ color: "#ffea00" }}>🔍 ×{zoomZ}</span>}
-          {mirror && <span style={{ color: "#00e676" }}>⇋ 反転中</span>}
-          {stripMsg && <span style={{ color: "#ffea00" }}>{stripMsg}</span>}
+          {zoomZ > 1 && <span style={{ color: "#ffc107" }}>🔍 ×{zoomZ}</span>}
+          {mirror && <span style={{ color: "#ffc107" }}>⇋ 反転中</span>}
+          {stripMsg && <span style={{ color: "#ffc107" }}>{stripMsg}</span>}
           {isConverting && <span style={{ color: "#40c4ff" }}>{convMessage}</span>}
         </div>
       )}
@@ -724,26 +729,26 @@ export default function CoachAnalyzer() {
 }
 
 const S = {
-  root: { minHeight: "100vh", maxHeight: "100vh", background: "#0a0c10", color: "#e8eaf0", fontFamily: "'Courier New','Consolas',monospace", display: "flex", flexDirection: "column", userSelect: "none", overflow: "hidden" },
-  header: { background: "linear-gradient(135deg,#0d1117 0%,#161b22 100%)", borderBottom: "1px solid #21262d", padding: "10px 16px", display: "flex", alignItems: "center", gap: 12, flexShrink: 0 },
-  logo: { width: 32, height: 32, borderRadius: 8, background: "linear-gradient(135deg,#00e676,#00b248)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 },
-  logoTitle: { fontSize: 13, fontWeight: 700, letterSpacing: 2, color: "#00e676" },
-  logoSub: { fontSize: 10, color: "#6e7681", letterSpacing: 1 },
-  toolbar: { width: 56, background: "#0d1117", borderRight: "1px solid #21262d", display: "flex", flexDirection: "column", alignItems: "center", padding: "10px 0", gap: 3, flexShrink: 0, overflowY: "auto" },
-  toolBtn: { width: 40, height: 40, borderRadius: 8, border: "1px solid #21262d", background: "transparent", color: "#8b949e", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.12s" },
-  toolBtnActive: { border: "2px solid #00e676", background: "rgba(0,230,118,0.12)", color: "#00e676" },
+  root: { minHeight: "100vh", maxHeight: "100vh", background: "#0a0c10", color: "#eaf1fb", fontFamily: "'Courier New','Consolas',monospace", display: "flex", flexDirection: "column", userSelect: "none", overflow: "hidden" },
+  header: { background: "linear-gradient(135deg,#021a33 0%,#0a2440 100%)", borderBottom: "1px solid #0e3157", padding: "10px 16px", display: "flex", alignItems: "center", gap: 12, flexShrink: 0 },
+  logo: { width: 32, height: 32, borderRadius: 8, background: "linear-gradient(135deg,#ffc107,#e0a800)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 },
+  logoTitle: { fontSize: 13, fontWeight: 700, letterSpacing: 2, color: "#ffc107" },
+  logoSub: { fontSize: 10, color: "#5c7495", letterSpacing: 1 },
+  toolbar: { width: 56, background: "#021a33", borderRight: "1px solid #0e3157", display: "flex", flexDirection: "column", alignItems: "center", padding: "10px 0", gap: 3, flexShrink: 0, overflowY: "auto" },
+  toolBtn: { width: 40, height: 40, borderRadius: 8, border: "1px solid #0e3157", background: "transparent", color: "#8fa6c4", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.12s" },
+  toolBtnActive: { border: "2px solid #ffc107", background: "rgba(255,193,7,0.12)", color: "#ffc107" },
   colorBtn: { width: 24, height: 24, borderRadius: "50%", border: "none", cursor: "pointer" },
   widthBtn: { width: 36, height: 26, borderRadius: 5, border: "1px solid", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" },
-  sep: { width: 30, height: 1, background: "#21262d", margin: "4px 0" },
+  sep: { width: 30, height: 1, background: "#0e3157", margin: "4px 0" },
   dropzone: { border: "2px dashed", borderRadius: 16, padding: "48px 56px", textAlign: "center", cursor: "pointer", transition: "all 0.2s" },
-  badge: { display: "inline-block", background: "#21262d", borderRadius: 4, padding: "2px 8px", fontSize: 11, color: "#8b949e", fontWeight: 600 },
-  hint: { position: "absolute", top: 10, left: "50%", transform: "translateX(-50%)", background: "rgba(0,0,0,0.75)", borderRadius: 6, padding: "5px 12px", fontSize: 12, color: "#00e676", border: "1px solid rgba(0,230,118,0.3)", whiteSpace: "nowrap" },
-  controls: { background: "#0d1117", borderTop: "1px solid #21262d", padding: "10px 14px", flexShrink: 0 },
-  seekBar: { flex: 1, height: 6, background: "#21262d", borderRadius: 3, cursor: "pointer", overflow: "hidden" },
-  timeLabel: { fontSize: 11, color: "#8b949e", minWidth: 36, textAlign: "center" },
-  ctrlBtn: { background: "transparent", border: "1px solid #30363d", borderRadius: 6, padding: "5px 10px", color: "#8b949e", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
-  btn: { background: "transparent", border: "1px solid #30363d", borderRadius: 6, padding: "6px 12px", color: "#8b949e", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600 },
-  btnPrimary: { background: "linear-gradient(135deg,#00e676,#00b248)", border: "none", borderRadius: 6, padding: "6px 14px", color: "#000", fontWeight: 700, cursor: "pointer", fontSize: 12, fontFamily: "inherit" },
-  divider: { width: 1, height: 24, background: "#21262d", margin: "0 2px" },
-  statusBar: { background: "#0d1117", borderTop: "1px solid #21262d", padding: "4px 14px", display: "flex", gap: 20, fontSize: 11, color: "#6e7681", flexShrink: 0 },
+  badge: { display: "inline-block", background: "#0e3157", borderRadius: 4, padding: "2px 8px", fontSize: 11, color: "#8fa6c4", fontWeight: 600 },
+  hint: { position: "absolute", top: 10, left: "50%", transform: "translateX(-50%)", background: "rgba(0,0,0,0.75)", borderRadius: 6, padding: "5px 12px", fontSize: 12, color: "#ffc107", border: "1px solid rgba(255,193,7,0.3)", whiteSpace: "nowrap" },
+  controls: { background: "#021a33", borderTop: "1px solid #0e3157", padding: "10px 14px", flexShrink: 0 },
+  seekBar: { flex: 1, height: 6, background: "#0e3157", borderRadius: 3, cursor: "pointer", overflow: "hidden" },
+  timeLabel: { fontSize: 11, color: "#8fa6c4", minWidth: 36, textAlign: "center" },
+  ctrlBtn: { background: "transparent", border: "1px solid #14406b", borderRadius: 6, padding: "5px 10px", color: "#8fa6c4", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
+  btn: { background: "transparent", border: "1px solid #14406b", borderRadius: 6, padding: "6px 12px", color: "#8fa6c4", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600 },
+  btnPrimary: { background: "linear-gradient(135deg,#ffc107,#e0a800)", border: "none", borderRadius: 6, padding: "6px 14px", color: "#000", fontWeight: 700, cursor: "pointer", fontSize: 12, fontFamily: "inherit" },
+  divider: { width: 1, height: 24, background: "#0e3157", margin: "0 2px" },
+  statusBar: { background: "#021a33", borderTop: "1px solid #0e3157", padding: "4px 14px", display: "flex", gap: 20, fontSize: 11, color: "#5c7495", flexShrink: 0 },
 };

@@ -1,6 +1,6 @@
 {
   "name": "wise-baseball-analyzer",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,8 @@
     "@ffmpeg/ffmpeg": "^0.12.10",
     "@ffmpeg/util": "^0.12.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@neondatabase/serverless": "^0.10.4"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
