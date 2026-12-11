@@ -234,7 +234,7 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
             )}
 
             {selVideo && (<>
-              <video key={selVideo.id} src={selVideo.url} controls playsInline preload="metadata"
+              <video key={selVideo.id} src={selVideo.url} controls playsInline preload="metadata" crossOrigin="anonymous"
                 style={{ width: "100%", maxHeight: 300, background: "#000", borderRadius: 4 }} />
               <label style={B.label}>コーチの診断メモ（気づいたこと・修正したいポイント）</label>
               <textarea value={coachNote} onChange={e => setCoachNote(e.target.value)} rows={4}
@@ -364,7 +364,7 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
                   <div onClick={() => cloud && ref.current?.click()}
                     style={{ aspectRatio: "3/4", border: `1px dashed ${COLORS.line}`, borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", cursor: cloud ? "pointer" : "default", overflow: "hidden", background: COLORS.navyDeep }}>
                     {change[`${slot}Url`]
-                      ? <img src={change[`${slot}Url`]} alt={slot} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      ? <img src={change[`${slot}Url`]} alt={slot} crossOrigin="anonymous" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                       : <span style={{ fontSize: 11, color: COLORS.dim }}>＋ {slot === "before" ? "BEFORE" : "AFTER"}写真</span>}
                   </div>
                   <input ref={ref} type="file" accept="image/*" style={{ display: "none" }}
