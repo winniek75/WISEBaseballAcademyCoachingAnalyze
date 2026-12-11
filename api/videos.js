@@ -65,9 +65,11 @@ export default async function handler(req, res) {
       const rows = await sql`DELETE FROM videos WHERE id = ${id} RETURNING url`;
       // Blob上の実体も削除（トークンがある場合のみ）
       try {
-        if (rows[0]?.url && process.env.BLOB_READ_WRITE_TOKEN) {
+        const { findBlobToken } = await import("./upload.js");
+        const token = findBlobToken();
+        if (rows[0]?.url && token) {
           const { del } = await import("@vercel/blob");
-          await del(rows[0].url);
+          await del(rows[0].url, { token });
         }
       } catch (e) { console.error("[videos] blob del", e); }
       return res.status(200).json({ ok: true });

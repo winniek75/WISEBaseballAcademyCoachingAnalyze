@@ -2,12 +2,21 @@
 // サーバーレス関数の4.5MB制限を回避するため、ブラウザから直接Blobへ送る方式
 import { handleUpload } from "@vercel/blob/client";
 
+// ストア名によっては BLOB_READ_WRITE_TOKEN 以外の名前（<ストア名>_READ_WRITE_TOKEN）になるため両対応
+export function findBlobToken() {
+  if (process.env.BLOB_READ_WRITE_TOKEN) return process.env.BLOB_READ_WRITE_TOKEN;
+  const key = Object.keys(process.env).find(k => k.endsWith("_READ_WRITE_TOKEN"));
+  return key ? process.env[key] : null;
+}
+
 export default async function handler(req, res) {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+  const token = findBlobToken();
+  if (!token) {
     return res.status(503).json({ error: "blob_not_configured" });
   }
   try {
     const jsonResponse = await handleUpload({
+      token,
       body: req.body,
       request: req,
       onBeforeGenerateToken: async (pathname, clientPayload) => {
