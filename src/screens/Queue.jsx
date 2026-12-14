@@ -55,7 +55,7 @@ export default function Queue({ store, mode, students, queue, stats, onRefresh, 
         )}
 
         <div style={B.strip}>
-          <div style={B.cell}><div style={{ ...B.cellV, color: openCount > 0 ? COLORS.gold : "#fff" }}>{openCount}</div><div style={B.cellL}>未対応の動画</div></div>
+          <div style={B.cell}><div style={{ ...B.cellV, color: openCount > 0 ? COLORS.goldText : COLORS.text }}>{openCount}</div><div style={B.cellL}>未対応の動画</div></div>
           <div style={B.cell}><div style={B.cellV}>{draftCount}</div><div style={B.cellL}>下書き中</div></div>
           <div style={B.cell}><div style={B.cellV}>{stats?.weekReplies ?? 0}</div><div style={B.cellL}>直近7日の返信</div></div>
           <div style={{ ...B.cell, borderRight: "none" }}><div style={B.cellV}>{stats?.monthVideos ?? 0}</div><div style={B.cellL}>今月の受信動画</div></div>
@@ -90,7 +90,7 @@ export default function Queue({ store, mode, students, queue, stats, onRefresh, 
                 <div style={{ display: "flex", gap: 6 }}>
                   {Object.entries(CATEGORY_FULL).map(([k, v]) => (
                     <button key={k} onClick={() => setForm({ ...form, category: k })}
-                      style={{ ...B.btnLine, flex: 1, borderColor: form.category === k ? COLORS.gold : COLORS.line, color: form.category === k ? COLORS.gold : COLORS.text }}>
+                      style={{ ...B.btnLine, flex: 1, borderColor: form.category === k ? COLORS.gold : COLORS.line, color: form.category === k ? COLORS.goldText : COLORS.text }}>
                       {v}
                     </button>
                   ))}

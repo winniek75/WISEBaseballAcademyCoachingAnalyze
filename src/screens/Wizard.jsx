@@ -224,7 +224,7 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
                       border: `1px solid ${selVideo?.id === v.id ? COLORS.gold : COLORS.lineSoft}`,
                       background: selVideo?.id === v.id ? COLORS.panel : "transparent", borderRadius: 3,
                     }}>
-                    <span style={{ fontFamily: "'Bebas Neue', sans-serif", color: COLORS.gold, fontSize: 15 }}>W{v.week}</span>
+                    <span style={{ fontFamily: "'Bebas Neue', sans-serif", color: COLORS.goldText, fontSize: 15 }}>W{v.week}</span>
                     <span style={{ fontSize: 12, color: COLORS.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.filename || "動画"}</span>
                     {v.reviewStatus === "requested" && <span style={{ ...B.tag, borderColor: COLORS.info, color: COLORS.info }}>🤖 依頼中</span>}
                     {v.reviewStatus === "done" && <span style={{ ...B.tag, borderColor: COLORS.ok, color: COLORS.ok }}>🤖 回答あり</span>}
@@ -250,8 +250,15 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
                   <div style={{ background: "rgba(64,196,255,.12)", padding: "7px 12px", fontSize: 11.5, fontWeight: 900, color: COLORS.info }}>
                     🤖 Claudeのセカンドオピニオン
                   </div>
-                  <div style={{ padding: 12, fontSize: 12.5, color: COLORS.text, whiteSpace: "pre-wrap", lineHeight: 1.8 }}>
-                    {selVideo.claudeReview}
+                  <div style={{ padding: "8px 14px 12px", fontSize: 14.5, color: COLORS.text, lineHeight: 1.75 }}>
+                    {selVideo.claudeReview.split("\n").map((line, i) => {
+                      const t = line.trim();
+                      if (!t) return <div key={i} style={{ height: 6 }} />;
+                      // 「✅ 〜」「🔄 〜」「⚠ 〜」「✍ 〜」「【〜】」で始まる行は見出しとして大きく表示
+                      if (/^(✅|🔄|⚠|✍|【|■)/.test(t)) return <div key={i} style={{ fontWeight: 900, fontSize: 15.5, marginTop: 12, marginBottom: 2 }}>{t}</div>;
+                      if (/^[・•\-]/.test(t)) return <div key={i} style={{ paddingLeft: "1.1em", textIndent: "-1.1em", marginBottom: 4 }}>{"・" + t.replace(/^[・•\-]\s*/, "")}</div>;
+                      return <div key={i} style={{ marginBottom: 4 }}>{t}</div>;
+                    })}
                   </div>
                   <div style={{ padding: "0 12px 10px" }}>
                     <button style={B.mini} onClick={() => { navigator.clipboard.writeText(selVideo.claudeReview); showToast("コピーしました"); }}>📋 コピー</button>
@@ -274,7 +281,7 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
                 <div key={i.id} style={{ border: `1px solid ${COLORS.lineSoft}`, borderRadius: 4, padding: "10px 12px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span style={{ fontWeight: 900, fontSize: 13, color: COLORS.text, flex: 1 }}>{i.name}</span>
-                    <span style={{ fontSize: 10, color: i.status === "new" ? COLORS.info : COLORS.gold, fontWeight: 700 }}>{STATUS_LABEL[i.status]}</span>
+                    <span style={{ fontSize: 10, color: i.status === "new" ? COLORS.info : COLORS.goldText, fontWeight: 700 }}>{STATUS_LABEL[i.status]}</span>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
                     <div style={{ display: "flex", gap: 4 }}>
@@ -318,7 +325,7 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
                   return (
                     <div key={d.id} onClick={() => toggleDrill(d)}
                       style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", cursor: "pointer", borderBottom: `1px solid ${COLORS.lineSoft}`, background: on ? COLORS.panel : "transparent" }}>
-                      <span style={{ color: on ? COLORS.gold : COLORS.dim, fontSize: 14 }}>{on ? "☑" : "☐"}</span>
+                      <span style={{ color: on ? COLORS.goldText : COLORS.dim, fontSize: 14 }}>{on ? "☑" : "☐"}</span>
                       <span style={{ fontSize: 12.5, color: COLORS.text, flex: 1 }}>{d.name}</span>
                       <span style={{ fontSize: 10.5, color: COLORS.sub }}>{d.reps}</span>
                     </div>
@@ -349,7 +356,7 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
             <div style={{ display: "flex", gap: 8, marginBottom: 4 }}>
               {[["cleared", "🎉 課題クリア"], ["progress", "📈 成長・経過"]].map(([k, l]) => (
                 <button key={k} onClick={() => setChange(c => ({ ...c, kind: k }))}
-                  style={{ ...B.btnLine, ...(change.kind === k ? { borderColor: COLORS.gold, color: COLORS.gold } : {}) }}>{l}</button>
+                  style={{ ...B.btnLine, ...(change.kind === k ? { borderColor: COLORS.gold, color: COLORS.goldText } : {}) }}>{l}</button>
               ))}
             </div>
             <label style={B.label}>見出し</label>
@@ -389,9 +396,9 @@ export default function Wizard({ store, mode, students, onRefresh, onError, show
               <div style={{ marginTop: 12 }}>
                 <div style={{ fontSize: 11, color: COLORS.sub, marginBottom: 6 }}>保護者に送るリンク：</div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <code style={{ fontSize: 11.5, color: COLORS.gold, background: COLORS.panel, padding: "6px 10px", borderRadius: 3, flex: 1, minWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>{published.url}</code>
+                  <code style={{ fontSize: 11.5, color: COLORS.goldText, background: COLORS.panel, padding: "6px 10px", borderRadius: 3, flex: 1, minWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>{published.url}</code>
                   <button style={B.btnLine} onClick={() => { navigator.clipboard.writeText(published.url); showToast("リンクをコピーしました"); }}>📋 コピー</button>
-                  <a href={lineShare} target="_blank" rel="noreferrer" style={{ ...B.btnGold, textDecoration: "none", background: "#06C755", color: "#fff" }}>LINEで送る</a>
+                  <a href={lineShare} target="_blank" rel="noreferrer" style={{ ...B.btnGold, textDecoration: "none", background: "#06C755", color: COLORS.text }}>LINEで送る</a>
                   <a href={published.url} target="_blank" rel="noreferrer" style={{ ...B.btnLine, textDecoration: "none" }}>プレビュー</a>
                 </div>
               </div>
@@ -407,7 +414,7 @@ function Section({ no, title, children }) {
   return (
     <div style={{ ...B.card, marginBottom: 14 }}>
       <div style={{ ...B.secCap, marginBottom: 12 }}>
-        <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 18, color: COLORS.gold }}>{no}</span>
+        <span style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 18, color: COLORS.goldText }}>{no}</span>
         <span style={B.secTitle}>{title}</span>
       </div>
       {children}

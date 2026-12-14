@@ -212,26 +212,26 @@ export default function CompareView({ drills = [], mainSrc = null, recBlob = nul
 
       {/* 録画プレビューバー */}
       {recState === "preview" && cmpRecBlob && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#0a2440", borderTop: "1px solid #ffc107", padding: "8px 14px", flexWrap: "wrap" }}>
-          <span style={{ fontSize: 11, color: "#ffc107", fontWeight: 700 }}>🎙 解説録画 完了（{fmtRec(recTime)}）</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#eef2f7", borderTop: "1px solid #ffc107", padding: "8px 14px", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, color: "#8a6100", fontWeight: 700 }}>🎙 解説録画 完了（{fmtRec(recTime)}）</span>
           {micError && <span style={{ fontSize: 10, color: "#ff8a65" }}>⚠ マイクなしで録画されました</span>}
           <div style={{ flex: 1 }} />
           {convMessage && <span style={{ fontSize: 11, color: convState === "error" ? "#ff4444" : "#40c4ff" }}>{convMessage}</span>}
           <button onClick={convertRec} disabled={convState === "converting"}
-            style={{ ...C.ctrlBtn, borderColor: "#ffc107", color: "#ffc107", fontWeight: 700, opacity: convState === "converting" ? 0.6 : 1 }}>
+            style={{ ...C.ctrlBtn, borderColor: "#ffc107", color: "#8a6100", fontWeight: 700, opacity: convState === "converting" ? 0.6 : 1 }}>
             📱 MP4に変換して保存
           </button>
           <button onClick={() => downloadBlob(cmpRecBlob, `wise-compare-${Date.now()}.webm`)} style={C.ctrlBtn}>⬇ WebM</button>
-          <button onClick={discardRec} style={{ ...C.ctrlBtn, color: "#5c7495" }}>✕ 破棄</button>
+          <button onClick={discardRec} style={{ ...C.ctrlBtn, color: "#6b7d96" }}>✕ 破棄</button>
         </div>
       )}
 
       {/* 共通コントロール */}
       <div style={C.controls}>
-        <span style={{ fontSize: 10, color: "#5c7495", fontWeight: 700 }}>描画</span>
+        <span style={{ fontSize: 10, color: "#6b7d96", fontWeight: 700 }}>描画</span>
         {CMP_TOOLS.map(t => (
           <button key={t.id} onClick={() => setTool(t.id)} title={t.label}
-            style={{ ...C.ctrlBtn, minWidth: 36, borderColor: tool === t.id ? "#ffc107" : "#14406b", color: tool === t.id ? "#ffc107" : "#8fa6c4", background: tool === t.id ? "rgba(255,193,7,0.1)" : "transparent" }}>
+            style={{ ...C.ctrlBtn, minWidth: 36, borderColor: tool === t.id ? "#ffc107" : "#c3cedc", color: tool === t.id ? "#8a6100" : "#4a5d78", background: tool === t.id ? "rgba(255,193,7,0.1)" : "transparent" }}>
             {t.icon}
           </button>
         ))}
@@ -239,22 +239,22 @@ export default function CompareView({ drills = [], mainSrc = null, recBlob = nul
           <button key={c} onClick={() => setColor(c)}
             style={{ width: 18, height: 18, borderRadius: "50%", background: c, border: color === c ? "2px solid #fff" : "2px solid transparent", cursor: "pointer", padding: 0 }} />
         ))}
-        <div style={{ width: 1, height: 24, background: "#0e3157" }} />
-        <span style={{ fontSize: 10, color: "#5c7495", fontWeight: 700 }}>同時</span>
+        <div style={{ width: 1, height: 24, background: "#e3e9f1" }} />
+        <span style={{ fontSize: 10, color: "#6b7d96", fontWeight: 700 }}>同時</span>
         <button onClick={restartBoth} style={C.ctrlBtn} title={synced ? "両画面を開始点に戻す" : "両画面を先頭に戻す"}>⏮ {synced ? "開始点へ" : "先頭へ"}</button>
         <button onClick={() => stepBoth(false)} style={C.ctrlBtn}>-1f</button>
         <button onClick={playBoth} disabled={!srcA && !srcB}
-          style={{ ...C.ctrlBtn, minWidth: 92, fontWeight: 700, borderColor: bothPlaying ? "#ff4444" : "#ffc107", color: bothPlaying ? "#ff4444" : "#ffc107" }}>
+          style={{ ...C.ctrlBtn, minWidth: 92, fontWeight: 700, borderColor: bothPlaying ? "#ff4444" : "#ffc107", color: bothPlaying ? "#ff4444" : "#8a6100" }}>
           {bothPlaying ? "⏸ 同時停止" : synced ? "▶ 同期再生" : "▶ 同時再生"}
         </button>
         <button onClick={() => stepBoth(true)} style={C.ctrlBtn}>+1f</button>
         {SPEEDS.map(s => (
           <button key={s.value} onClick={() => applySyncSpeed(s.value)}
-            style={{ ...C.ctrlBtn, minWidth: 40, borderColor: syncSpeed === s.value ? "#ffc107" : "#14406b", color: syncSpeed === s.value ? "#ffc107" : "#8fa6c4" }}>
+            style={{ ...C.ctrlBtn, minWidth: 40, borderColor: syncSpeed === s.value ? "#ffc107" : "#c3cedc", color: syncSpeed === s.value ? "#8a6100" : "#4a5d78" }}>
             {s.label}
           </button>
         ))}
-        <div style={{ width: 1, height: 24, background: "#0e3157" }} />
+        <div style={{ width: 1, height: 24, background: "#e3e9f1" }} />
         <button onClick={captureCompare} disabled={!srcA && !srcB} title="2画面＋描き込みを1枚画像にしてレポートへ添付"
           style={{ ...C.ctrlBtn, borderColor: "#40c4ff", color: "#40c4ff" }}>
           📸 レポートへ{reportCount > 0 ? `（${reportCount}）` : ""}
@@ -267,14 +267,14 @@ export default function CompareView({ drills = [], mainSrc = null, recBlob = nul
         ) : (
           <button onClick={startRecording} disabled={(!srcA && !srcB) || recState === "preview"}
             title="2画面＋描き込みを音声解説つきで録画（MP4でLINE送付可）"
-            style={{ ...C.ctrlBtn, borderColor: "#ffc107", color: "#ffc107", fontWeight: 700, opacity: (!srcA && !srcB) || recState === "preview" ? 0.5 : 1 }}>
+            style={{ ...C.ctrlBtn, borderColor: "#ffc107", color: "#8a6100", fontWeight: 700, opacity: (!srcA && !srcB) || recState === "preview" ? 0.5 : 1 }}>
             🎙 解説録画
           </button>
         )}
         {capMsg && <span style={{ fontSize: 10, color: "#40c4ff" }}>{capMsg}</span>}
         {recState === "recording" && <span style={{ fontSize: 10, color: "#ff4444", fontWeight: 700 }}>● REC 再生・描き込みがそのまま録画されます</span>}
         {!synced && (srcA || srcB) && recState !== "recording" && (
-          <span style={{ fontSize: 10, color: "#5c7495" }}>⚑ 両画面で開始点を設定すると、同期再生でズレを自動補正します</span>
+          <span style={{ fontSize: 10, color: "#6b7d96" }}>⚑ 両画面で開始点を設定すると、同期再生でズレを自動補正します</span>
         )}
       </div>
     </div>
@@ -414,14 +414,14 @@ function Pane({ title, src, setSrc, videoRef, canvasRef, mirror, setMirror, fps,
   return (
     <div style={C.pane}>
       <div style={C.paneHead}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: "#ffc107", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</span>
+        <span style={{ fontSize: 11, fontWeight: 700, color: "#8a6100", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</span>
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
           {src && (
             <>
               <button onClick={cycleZoom} title="拡大（選択ツール中はドラッグで移動）"
-                style={{ ...C.miniBtn, color: zoom > 1 ? "#ffc107" : "#8fa6c4", borderColor: zoom > 1 ? "#ffc107" : "#14406b" }}>🔍 ×{zoom}</button>
+                style={{ ...C.miniBtn, color: zoom > 1 ? "#8a6100" : "#4a5d78", borderColor: zoom > 1 ? "#ffc107" : "#c3cedc" }}>🔍 ×{zoom}</button>
               <button onClick={() => setMirror(!mirror)}
-                style={{ ...C.miniBtn, color: mirror ? "#ffc107" : "#8fa6c4", borderColor: mirror ? "#ffc107" : "#14406b" }}>⇋ 反転</button>
+                style={{ ...C.miniBtn, color: mirror ? "#8a6100" : "#4a5d78", borderColor: mirror ? "#ffc107" : "#c3cedc" }}>⇋ 反転</button>
             </>
           )}
           <select value="" onChange={e => { pickSource(e.target.value); e.target.value = ""; }} style={C.select}>
@@ -458,7 +458,7 @@ function Pane({ title, src, setSrc, videoRef, canvasRef, mirror, setMirror, fps,
         ) : (
           <div onClick={() => fileRef.current?.click()} style={C.empty}>
             <div style={{ fontSize: 32, marginBottom: 8 }}>🎬</div>
-            <div style={{ fontSize: 12, color: "#8fa6c4" }}>クリックして動画を選択</div>
+            <div style={{ fontSize: 12, color: "#4a5d78" }}>クリックして動画を選択</div>
           </div>
         )}
       </div>
@@ -468,7 +468,7 @@ function Pane({ title, src, setSrc, videoRef, canvasRef, mirror, setMirror, fps,
         <div style={C.paneCtrl}>
           <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <button onClick={togglePlay}
-              style={{ ...C.miniBtn, minWidth: 40, fontWeight: 700, color: playing ? "#ff4444" : "#ffc107", borderColor: playing ? "#ff4444" : "#ffc107" }}>
+              style={{ ...C.miniBtn, minWidth: 40, fontWeight: 700, color: playing ? "#ff4444" : "#8a6100", borderColor: playing ? "#ff4444" : "#ffc107" }}>
               {playing ? "⏸" : "▶"}
             </button>
             <button onClick={() => step(false)} style={C.miniBtn}>-1f</button>
@@ -476,21 +476,21 @@ function Pane({ title, src, setSrc, videoRef, canvasRef, mirror, setMirror, fps,
             <input type="range" min={0} max={duration || 0} step={0.001} value={time}
               onChange={e => { const v = videoRef.current; if (v) { v.currentTime = Number(e.target.value); onAnyPause?.(); } }}
               style={{ flex: 1, accentColor: "#ffc107", minWidth: 40 }} />
-            <span style={{ fontSize: 9, color: "#5c7495", fontFamily: "monospace", whiteSpace: "nowrap" }}>{fmt(time)}/{fmt(duration)}・{fps}fps</span>
+            <span style={{ fontSize: 9, color: "#6b7d96", fontFamily: "monospace", whiteSpace: "nowrap" }}>{fmt(time)}/{fmt(duration)}・{fps}fps</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4 }}>
             {SPEEDS.map(s => (
               <button key={s.value} onClick={() => changeSpeed(s.value)}
-                style={{ ...C.miniBtn, minWidth: 34, borderColor: speed === s.value ? "#ffc107" : "#14406b", color: speed === s.value ? "#ffc107" : "#8fa6c4" }}>
+                style={{ ...C.miniBtn, minWidth: 34, borderColor: speed === s.value ? "#ffc107" : "#c3cedc", color: speed === s.value ? "#8a6100" : "#4a5d78" }}>
                 {s.label}
               </button>
             ))}
             <button onClick={markSync} title="このコマを同期の開始点にする（例：両画面とも足が上がった瞬間）"
-              style={{ ...C.miniBtn, color: sync != null ? "#ffc107" : "#8fa6c4", borderColor: sync != null ? "#ffc107" : "#14406b" }}>
+              style={{ ...C.miniBtn, color: sync != null ? "#8a6100" : "#4a5d78", borderColor: sync != null ? "#ffc107" : "#c3cedc" }}>
               ⚑ {sync != null ? `${sync.toFixed(2)}s` : "開始点"}
             </button>
             {sync != null && (
-              <button onClick={() => onSetSync?.(null)} style={{ ...C.miniBtn, color: "#5c7495" }}>✕</button>
+              <button onClick={() => onSetSync?.(null)} style={{ ...C.miniBtn, color: "#6b7d96" }}>✕</button>
             )}
             <div style={{ flex: 1 }} />
             <button onClick={() => setShapes(prev => prev.slice(0, -1))} disabled={shapes.length === 0}
@@ -509,12 +509,12 @@ function Pane({ title, src, setSrc, videoRef, canvasRef, mirror, setMirror, fps,
 
 const C = {
   pane: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 },
-  paneHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 10px", background: "#021a33", borderBottom: "1px solid #0e3157", gap: 6 },
+  paneHead: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 10px", background: "#f4f7fb", borderBottom: "1px solid #e3e9f1", gap: 6 },
   paneBody: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: "#000", overflow: "hidden" },
-  paneCtrl: { background: "#021a33", borderTop: "1px solid #0e3157", padding: "6px 10px", flexShrink: 0 },
-  empty: { border: "2px dashed #14406b", borderRadius: 12, padding: "36px 44px", textAlign: "center", cursor: "pointer" },
-  miniBtn: { background: "transparent", border: "1px solid #14406b", borderRadius: 5, padding: "3px 8px", color: "#8fa6c4", cursor: "pointer", fontSize: 10, fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
-  select: { background: "#0a2440", border: "1px solid #14406b", borderRadius: 5, padding: "3px 6px", color: "#d7e2f2", fontSize: 10, fontFamily: "inherit", fontWeight: 600, cursor: "pointer", maxWidth: 150 },
-  controls: { display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", background: "#021a33", borderTop: "1px solid #0e3157", padding: "8px 14px", flexShrink: 0 },
-  ctrlBtn: { background: "transparent", border: "1px solid #14406b", borderRadius: 6, padding: "5px 8px", color: "#8fa6c4", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
+  paneCtrl: { background: "#f4f7fb", borderTop: "1px solid #e3e9f1", padding: "6px 10px", flexShrink: 0 },
+  empty: { border: "2px dashed #c3cedc", borderRadius: 12, padding: "36px 44px", textAlign: "center", cursor: "pointer" },
+  miniBtn: { background: "transparent", border: "1px solid #c3cedc", borderRadius: 5, padding: "3px 8px", color: "#4a5d78", cursor: "pointer", fontSize: 10, fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
+  select: { background: "#eef2f7", border: "1px solid #c3cedc", borderRadius: 5, padding: "3px 6px", color: "#22344d", fontSize: 10, fontFamily: "inherit", fontWeight: 600, cursor: "pointer", maxWidth: 150 },
+  controls: { display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", background: "#f4f7fb", borderTop: "1px solid #e3e9f1", padding: "8px 14px", flexShrink: 0 },
+  ctrlBtn: { background: "transparent", border: "1px solid #c3cedc", borderRadius: 6, padding: "5px 8px", color: "#4a5d78", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600, whiteSpace: "nowrap" },
 };

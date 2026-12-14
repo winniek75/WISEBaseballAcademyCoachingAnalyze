@@ -126,8 +126,8 @@ export default function Karte({ store, mode, students, onRefreshStudents, onStar
               {records.map(r => (
                 <div key={r.id} style={{ display: "grid", gridTemplateColumns: "84px 1fr", gap: 16, padding: "15px 0", borderBottom: `1px solid ${COLORS.lineSoft}` }}>
                   <div>
-                    <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 21, color: "#fff", lineHeight: 1 }}>{fmtShort(r.createdAt)}</div>
-                    <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: ".08em", marginTop: 4, color: r.kind === "reply" ? COLORS.ok : r.status === "done" ? COLORS.ok : COLORS.gold }}>
+                    <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: 21, color: COLORS.text, lineHeight: 1 }}>{fmtShort(r.createdAt)}</div>
+                    <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: ".08em", marginTop: 4, color: r.kind === "reply" ? COLORS.ok : r.status === "done" ? COLORS.ok : COLORS.goldText }}>
                       {r.kind === "reply" ? "返信" : r.status === "done" ? "対応済み" : r.status === "draft" ? "下書き" : "未対応"}
                     </div>
                   </div>
