@@ -30,7 +30,7 @@ export default function SidePanel({
           <button key={t.id} onClick={() => setTab(t.id)}
             style={{ ...P.tabBtn, ...(tab === t.id ? P.tabBtnActive : {}) }}>{t.label}</button>
         ))}
-        <button onClick={onClose} style={{ ...P.tabBtn, marginLeft: "auto", flex: "0 0 auto", color: "#5c7495" }}>✕</button>
+        <button onClick={onClose} style={{ ...P.tabBtn, marginLeft: "auto", flex: "0 0 auto", color: "#6b7d96" }}>✕</button>
       </div>
       <div style={P.body}>
         {tab === "fb" && (
@@ -170,9 +170,9 @@ function FeedbackTab({ drills, selectedDrillIds, setSelectedDrillIds, history, s
         <div style={{ ...P.card, borderColor: "#40c4ff" }}>
           <div style={P.cardTitle}>🗂 {studentName.trim()} のカルテ（過去の返信 {karte.length}件）</div>
           {karte.map(h => (
-            <div key={h.id} style={{ borderBottom: "1px solid #0b2a4a", padding: "5px 0" }}>
+            <div key={h.id} style={{ borderBottom: "1px solid #d5dde8", padding: "5px 0" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                <span style={{ fontSize: 10, color: "#5c7495" }}>
+                <span style={{ fontSize: 10, color: "#6b7d96" }}>
                   {new Date(h.date).toLocaleDateString("ja-JP")}
                   {h.category && `・${CATEGORIES.find(c => c.id === h.category)?.label || ""}`}
                 </span>
@@ -189,7 +189,7 @@ function FeedbackTab({ drills, selectedDrillIds, setSelectedDrillIds, history, s
                 {(h.tags || []).map(t => <span key={t} style={P.tagBadge}>{t}</span>)}
               </div>
               {karteOpenId === h.id && (
-                <div style={{ fontSize: 11, color: "#8fa6c4", whiteSpace: "pre-wrap", lineHeight: 1.7, background: "#021a33", borderRadius: 6, padding: 8, marginTop: 4 }}>{h.text}</div>
+                <div style={{ fontSize: 11, color: "#4a5d78", whiteSpace: "pre-wrap", lineHeight: 1.7, background: "#f4f7fb", borderRadius: 6, padding: 8, marginTop: 4 }}>{h.text}</div>
               )}
             </div>
           ))}
@@ -216,7 +216,7 @@ function FeedbackTab({ drills, selectedDrillIds, setSelectedDrillIds, history, s
         </div>
         {goodPoints.filter(g => !GOOD_POINT_PRESETS.includes(g)).map(g => (
           <div key={g} style={P.metricRow}>
-            <span style={{ color: "#d7e2f2" }}>{g}</span>
+            <span style={{ color: "#22344d" }}>{g}</span>
             <button onClick={() => setGoodPoints(p => p.filter(x => x !== g))} style={P.miniBtn}>外す</button>
           </div>
         ))}
@@ -231,8 +231,8 @@ function FeedbackTab({ drills, selectedDrillIds, setSelectedDrillIds, history, s
 
       <div style={P.card}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: "#d7e2f2" }}>💬 定型フレーズ（タップで改善点に挿入）</span>
-          <button onClick={() => setSnipManage(m => !m)} style={{ ...P.miniBtn, color: snipManage ? "#ffc107" : "#8fa6c4" }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "#22344d" }}>💬 定型フレーズ（タップで改善点に挿入）</span>
+          <button onClick={() => setSnipManage(m => !m)} style={{ ...P.miniBtn, color: snipManage ? "#8a6100" : "#4a5d78" }}>
             {snipManage ? "完了" : "✎ 管理"}
           </button>
         </div>
@@ -264,7 +264,7 @@ function FeedbackTab({ drills, selectedDrillIds, setSelectedDrillIds, history, s
           ? <div style={P.note}>「ドリル」タブからチェックで選択すると、下書きのメニュー欄に入ります</div>
           : selectedDrills.map(d => (
             <div key={d.id} style={P.metricRow}>
-              <span style={{ color: "#d7e2f2" }}>{d.name} {d.reps}</span>
+              <span style={{ color: "#22344d" }}>{d.name} {d.reps}</span>
               <button onClick={() => setSelectedDrillIds(prev => prev.filter(id => id !== d.id))}
                 style={P.miniBtn}>外す</button>
             </div>
@@ -303,7 +303,7 @@ function FeedbackTab({ drills, selectedDrillIds, setSelectedDrillIds, history, s
           <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
             {reportImages.map((src, i) => (
               <div key={i} style={{ position: "relative", width: 70 }}>
-                <img src={src} alt={`添付${i + 1}`} style={{ width: "100%", borderRadius: 4, border: "1px solid #14406b", display: "block" }} />
+                <img src={src} alt={`添付${i + 1}`} style={{ width: "100%", borderRadius: 4, border: "1px solid #c3cedc", display: "block" }} />
                 <button onClick={() => setReportImages(prev => prev.filter((_, j) => j !== i))}
                   style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: "50%", border: "none", background: "#ff4444", color: "#fff", fontSize: 10, cursor: "pointer", lineHeight: 1 }}>✕</button>
               </div>
@@ -426,17 +426,17 @@ function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds, o
         }
         const on = selectedDrillIds.includes(d.id);
         return (
-          <div key={d.id} style={{ ...P.card, marginTop: 8, borderColor: on ? "#ffc107" : "#0e3157" }}>
+          <div key={d.id} style={{ ...P.card, marginTop: 8, borderColor: on ? "#ffc107" : "#e3e9f1" }}>
             <label style={{ ...P.checkRow, marginBottom: 4 }}>
               <input type="checkbox" checked={on}
                 onChange={() => setSelectedDrillIds(prev => on ? prev.filter(id => id !== d.id) : [...prev, d.id])} />
-              <b style={{ color: "#eaf1fb" }}>{d.name} <span style={{ color: "#ffc107" }}>{d.reps}</span></b>
+              <b style={{ color: "#14233a" }}>{d.name} <span style={{ color: "#8a6100" }}>{d.reps}</span></b>
             </label>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 4 }}>
               {(d.tags || []).map(t => <span key={t} style={P.tagBadge}>{t}</span>)}
-              {d.videoKey && <span style={{ ...P.tagBadge, color: "#ffc107", borderColor: "rgba(255,193,7,0.4)", background: "rgba(255,193,7,0.08)" }}>🎬 お手本動画あり</span>}
+              {d.videoKey && <span style={{ ...P.tagBadge, color: "#8a6100", borderColor: "rgba(255,193,7,0.4)", background: "rgba(255,193,7,0.08)" }}>🎬 お手本動画あり</span>}
             </div>
-            {d.note && <div style={{ fontSize: 11, color: "#8fa6c4", lineHeight: 1.6 }}>{d.note}</div>}
+            {d.note && <div style={{ fontSize: 11, color: "#4a5d78", lineHeight: 1.6 }}>{d.note}</div>}
             {d.videoUrl && <div style={{ fontSize: 11, color: "#40c4ff", wordBreak: "break-all" }}>🔗 {d.videoUrl}</div>}
             {preview?.id === d.id && (
               <video src={preview.url} controls playsInline
@@ -445,7 +445,7 @@ function DrillsTab({ drills, setDrills, selectedDrillIds, setSelectedDrillIds, o
             <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
               {d.videoKey && (
                 <>
-                  <button onClick={() => togglePreview(d)} style={{ ...P.miniBtn, color: "#ffc107", borderColor: "#ffc107" }}>
+                  <button onClick={() => togglePreview(d)} style={{ ...P.miniBtn, color: "#8a6100", borderColor: "#ffc107" }}>
                     {busyId === d.id ? "..." : preview?.id === d.id ? "⏹ 閉じる" : "▶ お手本を再生"}
                   </button>
                   <button onClick={() => openInAnalyzer(d)} style={{ ...P.miniBtn, color: "#40c4ff", borderColor: "#40c4ff" }}>
@@ -517,7 +517,7 @@ function DrillForm({ editing, setEditing, onSave, onCancel, onAttachVideo, onDet
       <label style={P.label}>🎬 お手本動画（コーチが一度撮ればずっと使い回せます）</label>
       {editing.videoKey ? (
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <span style={{ fontSize: 11, color: "#ffc107" }}>✅ 動画を登録済み</span>
+          <span style={{ fontSize: 11, color: "#8a6100" }}>✅ 動画を登録済み</span>
           <button onClick={() => videoInputRef.current?.click()} style={P.miniBtn}>🔄 差し替え</button>
           <button onClick={onDetachVideo} style={{ ...P.miniBtn, color: "#ff4444" }}>削除</button>
         </div>
@@ -561,14 +561,14 @@ function HistoryTab({ history, setHistory }) {
       {shown.map(h => (
         <div key={h.id} style={{ ...P.card, marginTop: 8 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <b style={{ color: "#eaf1fb" }}>{h.studentName}</b>
-            <span style={{ fontSize: 10, color: "#5c7495" }}>{new Date(h.date).toLocaleDateString("ja-JP")}</span>
+            <b style={{ color: "#14233a" }}>{h.studentName}</b>
+            <span style={{ fontSize: 10, color: "#6b7d96" }}>{new Date(h.date).toLocaleDateString("ja-JP")}</span>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, margin: "4px 0" }}>
-            {h.category && <span style={{ ...P.tagBadge, color: "#ffc107", borderColor: "rgba(255,193,7,0.4)", background: "rgba(255,193,7,0.08)" }}>{CATEGORIES.find(c => c.id === h.category)?.label || h.category}</span>}
+            {h.category && <span style={{ ...P.tagBadge, color: "#8a6100", borderColor: "rgba(255,193,7,0.4)", background: "rgba(255,193,7,0.08)" }}>{CATEGORIES.find(c => c.id === h.category)?.label || h.category}</span>}
             {(h.tags || []).map(t => <span key={t} style={P.tagBadge}>{t}</span>)}
           </div>
-          <div style={{ fontSize: 11, color: "#8fa6c4", whiteSpace: "pre-wrap", maxHeight: 90, overflow: "hidden", lineHeight: 1.6 }}>{h.text}</div>
+          <div style={{ fontSize: 11, color: "#4a5d78", whiteSpace: "pre-wrap", maxHeight: 90, overflow: "hidden", lineHeight: 1.6 }}>{h.text}</div>
           <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
             <button onClick={() => copy(h)} style={P.miniBtn}>{copiedId === h.id ? "✅ コピー済" : "📋 コピーして再利用"}</button>
             <button onClick={() => setHistory(prev => prev.filter(x => x.id !== h.id))}
@@ -582,24 +582,24 @@ function HistoryTab({ history, setHistory }) {
 
 /* ── パネル用スタイル ─────────────────────── */
 const P = {
-  panel: { width: 340, flexShrink: 0, background: "#021a33", borderLeft: "1px solid #0e3157", display: "flex", flexDirection: "column", overflow: "hidden" },
-  tabBar: { display: "flex", borderBottom: "1px solid #0e3157", flexShrink: 0 },
-  tabBtn: { flex: 1, background: "transparent", border: "none", borderBottom: "2px solid transparent", color: "#8fa6c4", padding: "10px 4px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
-  tabBtnActive: { color: "#ffc107", borderBottom: "2px solid #ffc107", background: "rgba(255,193,7,0.05)" },
+  panel: { width: 340, flexShrink: 0, background: "#f4f7fb", borderLeft: "1px solid #e3e9f1", display: "flex", flexDirection: "column", overflow: "hidden" },
+  tabBar: { display: "flex", borderBottom: "1px solid #e3e9f1", flexShrink: 0 },
+  tabBtn: { flex: 1, background: "transparent", border: "none", borderBottom: "2px solid transparent", color: "#4a5d78", padding: "10px 4px", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
+  tabBtnActive: { color: "#8a6100", borderBottom: "2px solid #ffc107", background: "rgba(255,193,7,0.05)" },
   body: { flex: 1, overflowY: "auto", padding: 12 },
-  label: { display: "block", fontSize: 10, color: "#5c7495", fontWeight: 700, margin: "10px 0 3px", letterSpacing: 0.5 },
-  input: { width: "100%", boxSizing: "border-box", background: "#0a2440", border: "1px solid #14406b", borderRadius: 6, color: "#eaf1fb", padding: "7px 9px", fontSize: 12, fontFamily: "inherit", outline: "none", marginBottom: 2 },
+  label: { display: "block", fontSize: 10, color: "#6b7d96", fontWeight: 700, margin: "10px 0 3px", letterSpacing: 0.5 },
+  input: { width: "100%", boxSizing: "border-box", background: "#eef2f7", border: "1px solid #c3cedc", borderRadius: 6, color: "#14233a", padding: "7px 9px", fontSize: 12, fontFamily: "inherit", outline: "none", marginBottom: 2 },
   primaryBtn: { background: "linear-gradient(135deg,#ffc107,#e0a800)", border: "none", borderRadius: 6, padding: "9px 12px", color: "#000", fontWeight: 700, cursor: "pointer", fontSize: 12, fontFamily: "inherit" },
-  btn: { background: "transparent", border: "1px solid #14406b", borderRadius: 6, padding: "8px 12px", color: "#8fa6c4", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600 },
-  miniBtn: { background: "transparent", border: "1px solid #14406b", borderRadius: 5, padding: "3px 8px", color: "#8fa6c4", cursor: "pointer", fontSize: 10, fontFamily: "inherit", fontWeight: 600 },
-  card: { background: "#0a2440", border: "1px solid #0e3157", borderRadius: 8, padding: 10, marginTop: 12 },
-  cardTitle: { fontSize: 11, fontWeight: 700, color: "#d7e2f2", marginBottom: 8 },
-  metricRow: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, padding: "3px 0", borderBottom: "1px solid #0b2a4a" },
+  btn: { background: "transparent", border: "1px solid #c3cedc", borderRadius: 6, padding: "8px 12px", color: "#4a5d78", cursor: "pointer", fontSize: 12, fontFamily: "inherit", fontWeight: 600 },
+  miniBtn: { background: "transparent", border: "1px solid #c3cedc", borderRadius: 5, padding: "3px 8px", color: "#4a5d78", cursor: "pointer", fontSize: 10, fontFamily: "inherit", fontWeight: 600 },
+  card: { background: "#eef2f7", border: "1px solid #e3e9f1", borderRadius: 8, padding: 10, marginTop: 12 },
+  cardTitle: { fontSize: 11, fontWeight: 700, color: "#22344d", marginBottom: 8 },
+  metricRow: { display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, padding: "3px 0", borderBottom: "1px solid #d5dde8" },
   checkRow: { display: "flex", gap: 8, alignItems: "flex-start", fontSize: 11, padding: "5px 0", cursor: "pointer", lineHeight: 1.6 },
-  chip: { background: "#0a2440", border: "1px solid #14406b", borderRadius: 12, padding: "3px 9px", color: "#8fa6c4", fontSize: 10, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 },
-  chipOn: { border: "1px solid #ffc107", color: "#ffc107", background: "rgba(255,193,7,0.1)" },
+  chip: { background: "#eef2f7", border: "1px solid #c3cedc", borderRadius: 12, padding: "3px 9px", color: "#4a5d78", fontSize: 10, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 },
+  chipOn: { border: "1px solid #ffc107", color: "#8a6100", background: "rgba(255,193,7,0.1)" },
   tagBadge: { background: "rgba(64,196,255,0.1)", border: "1px solid rgba(64,196,255,0.3)", borderRadius: 4, padding: "1px 6px", fontSize: 9, color: "#40c4ff", fontWeight: 700 },
-  note: { fontSize: 10, color: "#5c7495", lineHeight: 1.6, marginTop: 4 },
-  progressWrap: { height: 6, background: "#0e3157", borderRadius: 3, overflow: "hidden", marginTop: 6 },
+  note: { fontSize: 10, color: "#6b7d96", lineHeight: 1.6, marginTop: 4 },
+  progressWrap: { height: 6, background: "#e3e9f1", borderRadius: 3, overflow: "hidden", marginTop: 6 },
   progressFill: { height: "100%", background: "linear-gradient(90deg,#ffc107,#e0a800)", transition: "width 0.3s", borderRadius: 3 },
 };
